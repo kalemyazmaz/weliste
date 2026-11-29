@@ -8,3 +8,4 @@ tsconfig.tsbuildinfo
 
 # Tarayıcı denetim çıktıları
 .taste-skill/
+.vercel

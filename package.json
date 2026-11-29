@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx tests/run.ts",
-    "db:seed": "tsx scripts/seed.ts"
+    "db:seed": "tsx scripts/seed.ts",
+    "vercel-build": "DATABASE_URL=${DATABASE_URL_UNPOOLED:-$DATABASE_URL} DATABASE_APP_ROLE= tsx scripts/bootstrap-db.ts && next build"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.0",
