@@ -669,3 +669,71 @@ DO $$ BEGIN
     GRANT SELECT, INSERT, UPDATE, DELETE ON appointment_items, appointment_payments TO organiza_app;
   END IF;
 END $$;
+
+-- Müşteri hesabı: randevusuz satışlar (ürün/hizmet), satış ödemeleri. Ödenmeyen kısım müşterinin bakiyesidir.
+CREATE TABLE IF NOT EXISTS customer_sales (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  customer_phone text NOT NULL,
+  staff_id text REFERENCES staff(id) ON DELETE SET NULL,
+  note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 500),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS customer_sales_phone ON customer_sales (tenant_id, customer_phone);
+CREATE TABLE IF NOT EXISTS customer_sale_items (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  sale_id text NOT NULL REFERENCES customer_sales(id) ON DELETE CASCADE,
+  product_id text REFERENCES products(id) ON DELETE SET NULL,
+  service_id text REFERENCES services(id) ON DELETE SET NULL,
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120),
+  qty integer NOT NULL CHECK (qty BETWEEN 1 AND 99),
+  unit_price_tl numeric(12,2) NOT NULL CHECK (unit_price_tl >= 0)
+);
+CREATE INDEX IF NOT EXISTS customer_sale_items_sale ON customer_sale_items (sale_id);
+CREATE TABLE IF NOT EXISTS sale_payments (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  sale_id text NOT NULL REFERENCES customer_sales(id) ON DELETE CASCADE,
+  amount_tl numeric(12,2) NOT NULL CHECK (amount_tl > 0),
+  method text NOT NULL CHECK (method IN ('nakit', 'kart', 'havale')),
+  ledger_entry_id text REFERENCES ledger_entries(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sale_payments_sale ON sale_payments (sale_id);
+
+-- Sözleşmeler: işletmenin şablonları ve müşteriye özel, düzenlenebilir sözleşme metinleri.
+CREATE TABLE IF NOT EXISTS contract_templates (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 2 AND 120),
+  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 20000),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS customer_contracts (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  customer_phone text NOT NULL,
+  template_id text REFERENCES contract_templates(id) ON DELETE SET NULL,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 2 AND 120),
+  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 20000),
+  status text NOT NULL DEFAULT 'taslak' CHECK (status IN ('taslak', 'imzalandi', 'iptal')),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS customer_contracts_phone ON customer_contracts (tenant_id, customer_phone);
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['customer_sales', 'customer_sale_items', 'sale_payments', 'contract_templates', 'customer_contracts'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = current_setting(''app.tenant_id'', true)) WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true))', t);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO organiza_app', t);
+    END IF;
+  END LOOP;
+END $$;

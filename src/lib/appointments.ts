@@ -91,7 +91,7 @@ export interface AppointmentExtras {
   saveCustomer: boolean;
 }
 
-function parsePayment(raw: unknown, field = "payment"): { amountTl: number; method: PayMethod } | null {
+export function parsePayment(raw: unknown, field = "payment"): { amountTl: number; method: PayMethod } | null {
   if (raw === undefined || raw === null || raw === "") return null;
   const p = raw as Record<string, unknown>;
   if (p.amountTl === undefined || p.amountTl === null || p.amountTl === "" || Number(p.amountTl) === 0) return null;
@@ -125,7 +125,7 @@ export function parseExtras(raw: unknown): AppointmentExtras {
 
 // Ödemeyi randevuya ve kasaya (gelir) yazar. Kasa kaydı randevuya değil ödemeye bağlıdır;
 // randevu tamamlanınca yalnızca kalan bakiye ayrıca gelir olarak yazılır.
-async function writePayment(tx: Queryable, tenantId: string, a: { id: string; serviceName: string; staffId: string | null; phone: string }, p: { amountTl: number; method: PayMethod }): Promise<void> {
+export async function writePayment(tx: Queryable, tenantId: string, a: { id: string; serviceName: string; staffId: string | null; phone: string }, p: { amountTl: number; method: PayMethod }): Promise<void> {
   const receipt = await nextReceiptNo(tx, tenantId);
   const ledgerId = randomUUID();
   await tx.query(

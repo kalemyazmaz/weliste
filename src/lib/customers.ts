@@ -67,7 +67,7 @@ export interface CustomerDetail {
 }
 
 // Müşteri, kapsamdaki randevular arasında yoksa (üye için) ya da hiç kaydı yoksa görünmez.
-async function visibleTo(tx: Queryable, phone: string, scope: Scope): Promise<boolean> {
+export async function visibleTo(tx: Queryable, phone: string, scope: Scope): Promise<boolean> {
   if (scope.all) return true;
   const r = await tx.query("SELECT 1 FROM appointments WHERE customer_phone = $1 AND staff_id = $2 LIMIT 1", [phone, scope.staffId]);
   return r.rows.length > 0;

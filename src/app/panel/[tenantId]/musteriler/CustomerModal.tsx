@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CustomerNote } from "./CustomerNote";
 import { PhotoField } from "./PhotoField";
 import { DATE_TIME_FMT, STATUS, initial, phoneLabel } from "./format";
+import { CustomerAccount, type AccountMode, type CatalogItem } from "./CustomerAccount";
+import { CustomerContracts } from "./CustomerContracts";
 
 interface Detail {
   phone: string; name: string; email: string; birthDate: string | null; gender: string; photo: string | null; createdAt: string | null; note: string;
@@ -16,9 +18,18 @@ const input = { padding: "9px 10px", borderRadius: 10, border: "1px solid var(--
 const label = { display: "grid", gap: 4, fontSize: ".82rem", color: "var(--muted)" } as const;
 
 // Müşteri detay penceresi: profil, düzenleme, not ve randevu geçmişi.
-export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, onClose }: {
-  tenantId: string; phone: string; isOwner: boolean; staffNames: Record<string, string>; notes: boolean; onClose: () => void;
+export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, services, products, onClose }: {
+  tenantId: string; phone: string; isOwner: boolean; staffNames: Record<string, string>; notes: boolean;
+  services: CatalogItem[]; products: CatalogItem[] | null; onClose: () => void;
 }) {
+  const [tab, setTab] = useState<"randevu" | "hesap" | "sozlesme">("randevu");
+  const [accMode, setAccMode] = useState<AccountMode>("ozet");
+  const [balance, setBalance] = useState<number | null>(null);
+  const onBalance = useCallback((n: number) => setBalance(n), []);
+  useEffect(() => {
+    fetch(`/api/tenants/${tenantId}/customers/${phone}/account`).then(async (r) => { if (r.ok) setBalance(((await r.json()) as { balanceTl: number }).balanceTl); });
+  }, [tenantId, phone]);
+  const openAccount = (m: AccountMode) => { setTab("hesap"); setAccMode(m); };
   const router = useRouter();
   const [d, setD] = useState<Detail | null>(null);
   const [missing, setMissing] = useState(false);
@@ -161,11 +172,23 @@ export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, onC
             </section>
 
             <section style={{ padding: 22, display: "grid", gap: 14, alignContent: "start" }}>
-              <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                <strong style={{ fontSize: "1.05rem" }}>Randevu geçmişi ({d.history.length})</strong>
-                <Link href={`/panel/${tenantId}/randevular?tel=${d.phone}&ad=${encodeURIComponent(d.name)}`} style={{ padding: "9px 14px", borderRadius: 10, background: "var(--accent)", color: "#fff", textDecoration: "none", fontWeight: 700 }}>+ Yeni randevu</Link>
-              </header>
-              {d.history.length === 0 ? (
+              <div className="cm-actions">
+                <Link className="btn btn--primary btn--sm" href={`/panel/${tenantId}/randevular?tel=${d.phone}&ad=${encodeURIComponent(d.name)}`}>Rezervasyon yap</Link>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => openAccount("satis")}>Satış yap</button>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => openAccount("tahsilat")}>Tahsilat yap</button>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setTab("sozlesme")}>Sözleşme</button>
+                {balance !== null && balance > 0 && <span className="cm-balance">Bakiye <strong>{new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 2, minimumFractionDigits: 0 }).format(balance)}</strong></span>}
+              </div>
+              <div className="ap-tabs" role="tablist" aria-label="Müşteri bölümleri">
+                <button type="button" role="tab" aria-selected={tab === "randevu"} className="ap-tab" onClick={() => setTab("randevu")}>Randevular ({d.history.length})</button>
+                <button type="button" role="tab" aria-selected={tab === "hesap"} className="ap-tab" onClick={() => { setTab("hesap"); setAccMode("ozet"); }}>Hesap</button>
+                <button type="button" role="tab" aria-selected={tab === "sozlesme"} className="ap-tab" onClick={() => setTab("sozlesme")}>Sözleşmeler</button>
+              </div>
+              {tab === "hesap" ? (
+                <CustomerAccount tenantId={tenantId} phone={d.phone} name={d.name} mode={accMode} setMode={setAccMode} services={services} products={products} onBalance={onBalance} />
+              ) : tab === "sozlesme" ? (
+                <CustomerContracts tenantId={tenantId} phone={d.phone} isOwner={isOwner} />
+              ) : d.history.length === 0 ? (
                 <p style={{ margin: 0, color: "var(--muted)" }}>Bu müşteriye ait randevu yok.</p>
               ) : (
                 <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 10 }}>

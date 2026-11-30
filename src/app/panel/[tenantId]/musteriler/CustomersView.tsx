@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { CustomerModal } from "./CustomerModal";
+import type { CatalogItem } from "./CustomerAccount";
 import { fmtDate, initial, phoneLabel } from "./format";
 
 export interface CustomerCard { phone: string; name: string; email: string; photo: string | null; total: number; lastStartsAt: string | null; nextStartsAt: string | null }
@@ -10,8 +11,9 @@ export interface CustomerCard { phone: string; name: string; email: string; phot
 const input = { padding: "10px 12px", borderRadius: 12, border: "1px solid var(--line)", font: "inherit", background: "var(--surface)", color: "var(--text)" } as const;
 
 // Müşteri listesi: özet kartları, arama, müşteri kartları ve detay penceresi.
-export function CustomersView({ tenantId, customers, staffNames, isOwner, notes }: {
+export function CustomersView({ tenantId, customers, staffNames, isOwner, notes, services, products }: {
   tenantId: string; customers: CustomerCard[]; staffNames: Record<string, string>; isOwner: boolean; notes: boolean;
+  services: CatalogItem[]; products: CatalogItem[] | null;
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -98,7 +100,7 @@ export function CustomersView({ tenantId, customers, staffNames, isOwner, notes 
       )}
 
       {openPhone && (
-        <CustomerModal tenantId={tenantId} phone={openPhone} isOwner={isOwner} staffNames={staffNames} notes={notes} onClose={() => setOpenPhone(null)} />
+        <CustomerModal tenantId={tenantId} phone={openPhone} isOwner={isOwner} staffNames={staffNames} notes={notes} services={services} products={products} onClose={() => setOpenPhone(null)} />
       )}
     </div>
   );

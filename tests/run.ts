@@ -1338,6 +1338,92 @@ test("appointment range: staff see only their own appointments; the range is ten
   assert.equal((await listAppointmentsRange(db, "ax-2", "2030-05-14", "2030-05-15")).every((r) => r.id !== mine[0].id), true);
 });
 
+// ---------- Müşteri hesabı: satış, bakiye, tahsilat ----------
+test("customer account: a partly paid sale and an appointment form the balance; collection pays oldest first", async () => {
+  const { addProduct, listProducts } = await import("../src/lib/products");
+  const { createSale, collectPayment, getCustomerAccount } = await import("../src/lib/customer-account");
+  const { listLedger } = await import("../src/lib/ledger");
+  const { serviceId } = await seedBookable("ca-1", 1, true);
+  await addProduct(db, "ca-1", { name: "Şampuan", priceTl: 300 }, "x");
+  const [prod] = await listProducts(db, "ca-1");
+  await createAppointment(db, "ca-1", appt(serviceId, "10:00", { payment: { amountTl: 100 } }), { publicBooking: false });
+  const sale = await createSale(db, "ca-1", PHONE, { items: [{ productId: prod.id, qty: 2 }, { serviceId, qty: 1 }], payment: { amountTl: 600, method: "kart" } }, "x");
+  assert.equal(sale.totalTl, 1100, "2 × 300 ürün + 500 hizmet");
+  assert.equal(sale.balanceTl, 500);
+  let acc = (await getCustomerAccount(db, "ca-1", PHONE))!;
+  assert.equal(acc.balanceTl, 900, "randevu 400 + satış 500");
+  assert.equal(acc.open[0].kind, "randevu", "önce oluşturulan randevu");
+  await expectAppError(collectPayment(db, "ca-1", PHONE, { amountTl: 901 }, "x"), 422, "validation");
+  const r = await collectPayment(db, "ca-1", PHONE, { amountTl: 600, method: "nakit" }, "x");
+  assert.equal(r.balanceTl, 300);
+  assert.equal(r.applied, 2, "randevunun 400'ü kapanır, kalan 200 satışa gider");
+  acc = (await getCustomerAccount(db, "ca-1", PHONE))!;
+  assert.equal(acc.open.length, 1);
+  assert.equal(acc.open[0].kind, "satis");
+  assert.equal(acc.open[0].balanceTl, 300);
+  assert.equal(acc.sales[0].items.length, 2);
+  const v = await listLedger(db, "ca-1", { donem: "tumu" });
+  assert.equal(v.summary.income, 1300, "100 ön ödeme + 600 satış + 600 tahsilat");
+  await expectAppError(createSale(db, "ca-1", PHONE, { items: [] }, "x"), 422, "validation");
+  await expectAppError(createSale(db, "ca-1", PHONE, { items: [{ productId: prod.id, qty: 1 }], payment: { amountTl: 301 } }, "x"), 422, "validation");
+  await expectAppError(createSale(db, "ca-1", PHONE, { items: [{ productId: prod.id, serviceId, qty: 1 }] }, "x"), 422, "validation");
+});
+
+test("customer account: staff see and collect only for their own customers and sales", async () => {
+  const { createSale, collectPayment, getCustomerAccount } = await import("../src/lib/customer-account");
+  const { serviceId, staffIds } = await seedBookable("ca-2", 2, true);
+  await createAppointment(db, "ca-2", appt(serviceId, "10:00", { staffId: staffIds[0] }), { publicBooking: false });
+  const mine = { all: false as const, staffId: staffIds[0] };
+  const other = { all: false as const, staffId: staffIds[1] };
+  assert.equal(await getCustomerAccount(db, "ca-2", PHONE, other), null, "başka personelin müşterisi görünmez");
+  await expectAppError(createSale(db, "ca-2", PHONE, { items: [{ serviceId, qty: 1 }] }, "x", other), 404, "not_found");
+  await expectAppError(collectPayment(db, "ca-2", PHONE, { amountTl: 10 }, "x", other), 404, "not_found");
+  await createSale(db, "ca-2", PHONE, { items: [{ serviceId, qty: 1 }], staffId: staffIds[1] }, "x", mine);
+  const acc = (await getCustomerAccount(db, "ca-2", PHONE, mine))!;
+  assert.equal(acc.sales.length, 1);
+  assert.equal(acc.balanceTl, 1000, "satış kendi personel kaydına yazılır");
+  await expectAppError(createSale(db, "ca-2", PHONE, { items: [{ serviceId, qty: 1 }] }, "x", { all: false, staffId: null }), 403, "forbidden");
+});
+
+// ---------- Sözleşmeler ----------
+test("contracts: a default template exists; fields are filled from customer, business and appointment", async () => {
+  const c = await import("../src/lib/contracts");
+  const { serviceId } = await seedBookable("ct-1", 1, true);
+  await createAppointment(db, "ct-1", appt(serviceId, "10:00", { payment: { amountTl: 200 }, customerEmail: "ayse@ornek.com" }), { publicBooking: false });
+  const templates = await c.listTemplates(db, "ct-1");
+  assert.equal(templates.length, 1, "varsayılan şablon");
+  const tid = await c.saveTemplate(db, "ct-1", null, { title: "Kısa sözleşme", body: "{musteri_adi} / {hizmet} / {toplam_tutar} / {kalan_bakiye} / {musteri_eposta} / {bilinmeyen}" }, "x");
+  const id = await c.createCustomerContract(db, "ct-1", PHONE, { templateId: tid }, "x");
+  const got = (await c.getContract(db, "ct-1", id))!;
+  assert.match(got.body, /^Ayşe Yılmaz \/ Saç kesimi \/ ₺500 \/ ₺300 \/ ayse@ornek\.com \/ \{bilinmeyen\}$/);
+  assert.equal(got.status, "taslak");
+  await c.updateContract(db, "ct-1", id, { title: "Kısa sözleşme", body: "Düzenlendi", status: "imzalandi" }, "x");
+  const after = (await c.listCustomerContracts(db, "ct-1", PHONE))!;
+  assert.equal(after[0].body, "Düzenlendi");
+  assert.equal(after[0].status, "imzalandi");
+  await expectAppError(c.updateContract(db, "ct-1", id, { title: "x", body: "" }, "x"), 422, "validation");
+  await expectAppError(c.updateContract(db, "ct-1", id, { title: "Geçerli", body: "a", status: "bilinmiyor" }, "x"), 422, "validation");
+  await c.deleteTemplate(db, "ct-1", tid, "x");
+  assert.equal((await c.listCustomerContracts(db, "ct-1", PHONE))!.length, 1, "şablon silinse de sözleşme kalır");
+  await c.deleteContract(db, "ct-1", id, "x");
+  assert.equal((await c.listCustomerContracts(db, "ct-1", PHONE))!.length, 0);
+});
+
+test("contracts: staff cannot read or edit contracts of customers outside their scope; tenants are isolated", async () => {
+  const c = await import("../src/lib/contracts");
+  const { serviceId, staffIds } = await seedBookable("ct-2", 2, true);
+  await createAppointment(db, "ct-2", appt(serviceId, "10:00", { staffId: staffIds[0] }), { publicBooking: false });
+  const [tpl] = await c.listTemplates(db, "ct-2");
+  const id = await c.createCustomerContract(db, "ct-2", PHONE, { templateId: tpl.id }, "x");
+  const other = { all: false as const, staffId: staffIds[1] };
+  assert.equal(await c.getContract(db, "ct-2", id, other), null);
+  assert.equal(await c.listCustomerContracts(db, "ct-2", PHONE, other), null);
+  await expectAppError(c.updateContract(db, "ct-2", id, { title: "Değişti", body: "x" }, "x", other), 404, "not_found");
+  await expectAppError(c.createCustomerContract(db, "ct-2", PHONE, { templateId: tpl.id }, "x", other), 404, "not_found");
+  assert.ok(await c.getContract(db, "ct-2", id, { all: false, staffId: staffIds[0] }));
+  assert.equal(await c.getContract(db, "ct-1", id), null, "başka işletmenin sözleşmesi görünmez");
+});
+
 async function main() {
   await setup();
   let failed = 0;

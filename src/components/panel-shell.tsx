@@ -12,7 +12,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { PanelIcon } from "@/components/panel-icons";
 import { PanelNav, type NavGroup, type NavItem } from "@/components/panel-nav";
 
-type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin";
+type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari";
 
 // İşletme paneli çerçevesi: masaüstünde sol menü, mobilde üst çubuk ve alt gezinme.
 export async function PanelShell({ tenantId, tenantName, sectorLabel, current, publicHref, role, modules, title, children }: {
@@ -43,7 +43,7 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
     (ownerOnly && !isOwner) || !enabled(key) ? null : { key, label, icon, href: `/panel/${tenantId}/${key}` };
   const groups: NavGroup[] = [
     { title: "Genel", items: [{ key: "ozet", label: "Özet", icon: "home", href: `/panel/${tenantId}` }] },
-    { title: "Yönetim", items: [item("isletme-profili", "İşletme profili", "store", true), item("ayarlar", "İşletme ayarları", "gear")].filter(Boolean) as NavItem[] },
+    { title: "Yönetim", items: [item("isletme-profili", "İşletme profili", "store", true), item("ayarlar", "İşletme ayarları", "gear"), item("sozlesme-sablonlari", "Sözleşme şablonları", "doc", true)].filter(Boolean) as NavItem[] },
     {
       title: "Randevu sistemi",
       items: [
