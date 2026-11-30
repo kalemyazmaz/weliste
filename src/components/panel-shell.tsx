@@ -12,7 +12,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { PanelIcon } from "@/components/panel-icons";
 import { PanelNav, type NavGroup, type NavItem } from "@/components/panel-nav";
 
-type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari";
+type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar";
 
 // İşletme paneli çerçevesi: masaüstünde sol menü, mobilde üst çubuk ve alt gezinme.
 export async function PanelShell({ tenantId, tenantName, sectorLabel, current, publicHref, role, modules, title, children }: {
@@ -35,7 +35,7 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
     { label: "Şifre değiştir", href: `/panel/${tenantId}/ayarlar#sifre` },
   ];
   const enabled = (key: Key) => {
-    if (key === "istatistikler") return modules?.stats !== false;
+    if (key === "istatistikler" || key === "raporlar") return modules?.stats !== false;
     if (key === "kasa") return modules?.ledger !== false;
     return true;
   };
@@ -51,7 +51,7 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
         item("musteriler", "Müşterilerim", "users"),
         item("hizmetler", "Hizmetler", "scissors"),
         item("personel", "Personel", "user"),
-        item("istatistikler", "İstatistikler", "chart", true),
+        item("raporlar", "Raporlar", "chart", true),
         item("kasa", "Gelir / Gider", "wallet", true),
       ].filter(Boolean) as NavItem[],
     },

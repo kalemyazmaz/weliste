@@ -1424,6 +1424,113 @@ test("contracts: staff cannot read or edit contracts of customers outside their 
   assert.equal(await c.getContract(db, "ct-1", id), null, "başka işletmenin sözleşmesi görünmez");
 });
 
+// ---------- Raporlar ve Excel ----------
+test("reports: periods resolve in Istanbul time; custom ranges are bounded", async () => {
+  const { parsePeriod } = await import("../src/lib/reports");
+  const now = new Date("2030-05-14T21:30:00Z"); // İstanbul'da 15 Mayıs 00:30
+  const ay = parsePeriod("ay", null, null, now);
+  assert.deepEqual([ay.from, ay.to, ay.days, ay.prevFrom], ["2030-05-01", "2030-06-01", 31, "2030-03-31"]);
+  const hafta = parsePeriod("hafta", null, null, now);
+  assert.deepEqual([hafta.from, hafta.to], ["2030-05-13", "2030-05-20"], "pazartesi başlangıç");
+  assert.deepEqual([parsePeriod("bugun", null, null, now).from], ["2030-05-15"]);
+  const oz = parsePeriod("ozel", "2030-01-01", "2030-01-31", now);
+  assert.deepEqual([oz.from, oz.to, oz.lastDay], ["2030-01-01", "2030-02-01", "2030-01-31"]);
+  assert.equal(parsePeriod("ozel", "2030-02-01", "2030-01-01", now).donem, "ay", "ters aralık bu aya döner");
+  assert.throws(() => parsePeriod("ozel", "2028-01-01", "2030-01-01", now));
+  assert.equal(parsePeriod("dec", null, null, new Date("2030-12-10T10:00:00Z")).to, "2031-01-01");
+});
+
+test("reports: income, appointments, staff and customers add up for the period", async () => {
+  const { getReport, parsePeriod } = await import("../src/lib/reports");
+  const { setAppointmentOutcome } = await import("../src/lib/appointments");
+  const { addLedgerEntry } = await import("../src/lib/ledger");
+  const { createSale } = await import("../src/lib/customer-account");
+  const { serviceId, staffIds } = await seedBookable("rp-1", 2, true);
+  const a1 = await createAppointment(db, "rp-1", appt(serviceId, "10:00", { staffId: staffIds[0], payment: { amountTl: 100 } }), { publicBooking: false });
+  const a2 = await createAppointment(db, "rp-1", appt(serviceId, "12:00", { staffId: staffIds[1], customerPhone: "05329990000", customerName: "Zeynep Kaya" }), { publicBooking: false });
+  await createAppointment(db, "rp-1", appt(serviceId, "14:00", { staffId: staffIds[0], customerPhone: "05329990001", customerName: "Selin Ak" }), { publicBooking: false });
+  await setAppointmentOutcome(db, "rp-1", a1.id, "tamamlandi", "x");
+  await setAppointmentOutcome(db, "rp-1", a2.id, "gelmedi", "x");
+  await createSale(db, "rp-1", PHONE, { items: [{ serviceId, qty: 1 }], payment: { amountTl: 200 } }, "x");
+  await addLedgerEntry(db, "rp-1", { kind: "gider", category: "Kira", amountTl: 250 }, "x");
+  const now = new Date();
+  const cur = await getReport(db, "rp-1", parsePeriod("ay", null, null, now));
+  assert.equal(cur.money.income, 700, "100 ön ödeme + 400 kalan (tamamlanınca) + 200 satış");
+  assert.equal(cur.money.serviceIncome, 500);
+  assert.equal(cur.money.saleIncome, 200);
+  assert.equal(cur.money.expense, 250);
+  assert.equal(cur.money.net, 450);
+  assert.equal(cur.series.reduce((s, x) => s + x.income, 0), 700, "seri toplamı gelirle aynı");
+  // Randevular 2030'da: o dönemin raporu
+  const may = await getReport(db, "rp-1", parsePeriod("ozel", "2030-05-01", "2030-05-31"));
+  assert.deepEqual([may.appts.total, may.appts.completed, may.appts.noShow, may.appts.upcoming], [3, 1, 1, 1]);
+  assert.equal(may.appts.completedValue, 500);
+  assert.equal(may.appts.missedValue, 500, "gelmeyen randevunun değeri");
+  assert.equal(may.appts.noShowRate, 0.5);
+  const s0 = may.staff.find((s) => s.id === staffIds[0])!;
+  assert.deepEqual([s0.total, s0.completed, s0.value], [2, 1, 500]);
+  assert.equal(may.customers.active, 3);
+  assert.equal(may.customers.newCount, 3);
+  assert.equal(cur.customers.openBalance, 800, "onaylı randevu 500 + satış kalanı 300");
+});
+
+test("excel: report workbook has all sheets; templates round-trip through import with validation", async () => {
+  const ExcelJS = (await import("exceljs")).default;
+  const { getReport, getReportRows, parsePeriod } = await import("../src/lib/reports");
+  const x = await import("../src/lib/excel");
+  const { listStaff } = await import("../src/lib/workspace");
+  const { listLedger } = await import("../src/lib/ledger");
+  const { serviceId } = await seedBookable("xl-1", 1, true);
+  const p = parsePeriod("ay", null, null);
+  const buf = await x.buildReportWorkbook("Salon", await getReport(db, "xl-1", p), await getReportRows(db, "xl-1", p));
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf as never);
+  assert.deepEqual(wb.worksheets.map((w) => w.name), ["Özet", "Randevular", "Personel", "Müşteriler", "Gelir-Gider", "Kategoriler"]);
+
+  const fill = async (type: Parameters<typeof x.buildTemplate>[0], rows: unknown[][]) => {
+    const w = new ExcelJS.Workbook();
+    await w.xlsx.load((await x.buildTemplate(type)) as never);
+    const ws = w.worksheets[0];
+    ws.spliceRows(2, 1);
+    for (const r of rows) ws.addRow(r);
+    return x.parseUpload(await w.xlsx.writeBuffer() as ArrayBuffer, type);
+  };
+  // Müşteriler
+  let rows = await fill("musteriler", [["Ayşe Yılmaz", "05321234567", "ayse@ornek.com", "1995-06-21"], ["X", "05321234568"], ["Elif Ak", "12345"]]);
+  let r = await x.importRows(db, "xl-1", "musteriler", rows, { dryRun: true });
+  assert.deepEqual([r.imported, r.errors.map((e) => e.row)], [1, [3, 4]]);
+  const none = await withTenant(db, "xl-1", (tx) => tx.query("SELECT 1 FROM customer_profiles"));
+  assert.equal(none.rows.length, 0, "deneme yazmaz");
+  r = await x.importRows(db, "xl-1", "musteriler", rows, { dryRun: false });
+  const cp = await withTenant(db, "xl-1", (tx) => tx.query<{ email: string; birth: string }>("SELECT email, birth_date::text AS birth FROM customer_profiles"));
+  assert.deepEqual(cp.rows, [{ email: "ayse@ornek.com", birth: "1995-06-21" }]);
+  // Personel: tekrar eden ad atlanır
+  rows = await fill("personel", [["Personel 1", "Saç"], ["Merve Aydın", "Makyaj"], ["Merve Aydın", ""]]);
+  r = await x.importRows(db, "xl-1", "personel", rows, { dryRun: false });
+  assert.deepEqual([r.imported, r.skipped], [1, 2]);
+  assert.equal((await listStaff(db, "xl-1")).length, 2);
+  // Gelir-gider: tekrar yükleme çift kayıt yapmaz
+  rows = await fill("gelir-gider", [["2030-01-15", "Gelir", "Saç kesimi", "", 750, "Kart", ""], ["01.02.2030", "Gider", "Kira", "Ocak", "1.250,50", "Havale", ""], ["2030-01-15", "Bilinmez", "x", "", 5, "", ""], ["2030-13-01", "Gelir", "x", "", 5, "", ""]]);
+  r = await x.importRows(db, "xl-1", "gelir-gider", rows, { dryRun: false });
+  assert.deepEqual([r.imported, r.errors.length], [2, 2]);
+  const again = await x.importRows(db, "xl-1", "gelir-gider", rows, { dryRun: false });
+  assert.deepEqual([again.imported, again.skipped], [0, 2]);
+  const lv = await listLedger(db, "xl-1", { donem: "tumu" });
+  assert.equal(lv.summary.income, 750);
+  assert.equal(lv.summary.expense, 1250.5);
+  // Randevular: hizmet adıyla eşleşir, geçmiş tarih ve bilinmeyen hizmet reddedilir
+  rows = await fill("randevular", [[APPT_DATE, "10:00", "Ayşe Yılmaz", "05321234567", "saç KESİMİ", "", "not"], ["2020-01-01", "10:00", "Ayşe", "05321234567", "Saç kesimi", "", ""], [APPT_DATE, "11:00", "Ayşe", "05321234567", "Manikür", "", ""]]);
+  r = await x.importRows(db, "xl-1", "randevular", rows, { dryRun: false });
+  assert.equal(r.imported, 1);
+  assert.deepEqual(r.errors.map((e) => e.row), [3, 4]);
+  void serviceId;
+  // Eksik zorunlu sütun
+  const bad = new ExcelJS.Workbook();
+  bad.addWorksheet("Müşteriler").addRow(["Ad Soyad"]);
+  await expectAppError(x.parseUpload(await bad.xlsx.writeBuffer() as ArrayBuffer, "musteriler"), 422, "validation");
+  await expectAppError(x.parseUpload(new TextEncoder().encode("bozuk").buffer as ArrayBuffer, "musteriler"), 422, "validation");
+});
+
 async function main() {
   await setup();
   let failed = 0;
