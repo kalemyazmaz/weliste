@@ -1253,6 +1253,37 @@ test("site settings: valid content is stored, unsafe colors and links are reject
   assert.equal((await site.getSiteSettings(db)).theme.light.primary, DEFAULTS.theme.light.primary, "bozuk kayıt varsayılana döner");
 });
 
+// ---------- Panel özeti ----------
+test("dashboard: greeting follows Istanbul time; staff see only their own appointments and no money", async () => {
+  const { getDashboard, greeting, monthStart } = await import("../src/lib/dashboard");
+  const { defaultModules } = await import("../src/lib/modules");
+  const { addLedgerEntry } = await import("../src/lib/ledger");
+  assert.equal(greeting(new Date("2030-01-15T05:30:00Z")), "Günaydın", "08:30 İstanbul");
+  assert.equal(greeting(new Date("2030-01-15T11:00:00Z")), "Merhaba", "14:00 İstanbul");
+  assert.equal(greeting(new Date("2030-01-15T17:00:00Z")), "İyi akşamlar", "20:00 İstanbul");
+  assert.equal(greeting(new Date("2030-01-15T23:00:00Z")), "İyi akşamlar", "02:00 İstanbul");
+  assert.equal(monthStart("2030-01-15", -1), "2029-12-01");
+  const { serviceId, staffIds } = await seedBookable("db-1", 2, true);
+  await createAppointment(db, "db-1", appt(serviceId, "10:00", { staffId: staffIds[0] }), { publicBooking: true });
+  await createAppointment(db, "db-1", appt(serviceId, "12:00", { staffId: staffIds[1] }), { publicBooking: true });
+  await addLedgerEntry(db, "db-1", { kind: "gelir", category: "Hizmet", amountTl: 900, occurredAt: APPT_DATE }, "x");
+  await addLedgerEntry(db, "db-1", { kind: "gider", category: "Kira", amountTl: 300, occurredAt: APPT_DATE }, "x");
+  const now = new Date(`${APPT_DATE}T06:00:00Z`);
+  const base = { userId: "nobody", tenantName: "Salon", sector: "sac-makyaj", modules: defaultModules() };
+  const owner = await getDashboard(db, "db-1", { ...base, isOwner: true, scope: { all: true } }, now);
+  assert.equal(owner.greeting, "Günaydın");
+  assert.equal(owner.name, "Salon");
+  assert.equal(owner.todayCount, 2);
+  assert.equal(owner.money!.monthIncome, 900);
+  assert.equal(owner.money!.monthExpense, 300);
+  assert.equal(owner.money!.months.length, 6);
+  const staff = await getDashboard(db, "db-1", { ...base, isOwner: false, scope: { all: false, staffId: staffIds[0] } }, now);
+  assert.equal(staff.todayCount, 1, "personel yalnızca kendi randevusunu görür");
+  assert.equal(staff.money, null, "personel para bilgisini görmez");
+  const none = await getDashboard(db, "db-1", { ...base, isOwner: false, scope: { all: false, staffId: null } }, now);
+  assert.equal(none.todayCount, 0, "personel kaydı olmayan üye hiçbir randevu görmez");
+});
+
 async function main() {
   await setup();
   let failed = 0;

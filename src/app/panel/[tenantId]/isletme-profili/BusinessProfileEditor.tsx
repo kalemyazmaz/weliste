@@ -140,7 +140,7 @@ export function BusinessProfileEditor({ tenantId, profile, serviceCount }: { ten
         </div>
       </section>
 
-      <section style={card}>
+      <section id="yorumlar" style={{ ...card, scrollMarginTop: 80 }}>
         <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Puan ve yorumlar</h2>
         <p style={{ margin: 0, color: "var(--muted)" }}>{profile.rating.count > 0 ? `${stars(profile.rating.average)} ${profile.rating.average.toFixed(1)} · ${profile.rating.count} gösterilen yorum` : "Henüz yorum yok."}</p>
         {profile.reviews.length === 0 ? null : (

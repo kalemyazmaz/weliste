@@ -12,7 +12,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { PanelIcon } from "@/components/panel-icons";
 import { PanelNav, type NavGroup, type NavItem } from "@/components/panel-nav";
 
-type Key = "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin";
+type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin";
 
 // İşletme paneli çerçevesi: masaüstünde sol menü, mobilde üst çubuk ve alt gezinme.
 export async function PanelShell({ tenantId, tenantName, sectorLabel, current, publicHref, role, modules, title, children }: {
@@ -42,6 +42,7 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
   const item = (key: Key, label: string, icon: string, ownerOnly = false): NavItem | null =>
     (ownerOnly && !isOwner) || !enabled(key) ? null : { key, label, icon, href: `/panel/${tenantId}/${key}` };
   const groups: NavGroup[] = [
+    { title: "Genel", items: [{ key: "ozet", label: "Özet", icon: "home", href: `/panel/${tenantId}` }] },
     { title: "Yönetim", items: [item("isletme-profili", "İşletme profili", "store", true), item("ayarlar", "İşletme ayarları", "gear")].filter(Boolean) as NavItem[] },
     {
       title: "Randevu sistemi",
@@ -74,9 +75,9 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
   }
   if (sectorItems.length) groups.push({ title: "Sektör araçları", items: sectorItems });
   if (publicHref) groups.push({ title: "Diğer", items: [{ key: "public", label: "Müşteri sayfası", href: publicHref, icon: "link", external: true }] });
-  const quick = (["randevular", "musteriler", "personel", "kasa"] as Key[])
-    .map((k) => groups[1].items.find((i) => i.key === k))
-    .filter(Boolean) as NavItem[];
+  const quick = [groups[0].items[0], ...(["randevular", "musteriler", "kasa"] as Key[])
+    .map((k) => groups[2].items.find((i) => i.key === k))
+    .filter(Boolean) as NavItem[]];
 
   return (
     <div className="pn-app">

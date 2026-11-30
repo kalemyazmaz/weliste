@@ -17,7 +17,7 @@ export async function RandevuHeader() {
   const tenants = user ? await userTenants(db, user.id) : [];
   const site = await getSiteSettings(db);
   const h = site.header;
-  const links: AccountLink[] = tenants.map((t) => ({ label: tenants.length > 1 ? `Panel: ${t.name}` : "Panelime git", href: `/panel/${t.id}/randevular` }));
+  const links: AccountLink[] = tenants.map((t) => ({ label: tenants.length > 1 ? `Panel: ${t.name}` : "Panelime git", href: `/panel/${t.id}` }));
   if (user?.isAdmin) links.push({ label: "Yönetim paneli", href: "/admin" });
 
   return (
