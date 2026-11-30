@@ -7,6 +7,7 @@ import { MembersManager } from "./MembersManager";
 import { PasswordForm } from "./PasswordForm";
 import { ModuleToggles } from "./ModuleToggles";
 import { ThemeChooser } from "./ThemeChooser";
+import { CalendarConnect } from "./CalendarConnect";
 
 // İşletme ayarları: tek sayfada sekmeli bölümler. Seçili bölüm adres çubuğunda (#bolum) tutulur.
 
@@ -24,26 +25,30 @@ interface Props {
   modules: Record<string, boolean>;
   currentUserId: string;
   audit: Array<{ id: string; action: string; target: string | null; actorId: string | null; createdAt: string }>;
+  origin: string;
+  feed: { token: string; createdAt: string; lastFetchedAt: string | null } | null;
+  preview: Array<{ time: string; title: string }>;
 }
 
-type Section = "isletme" | "saatler" | "ekip" | "ozellikler" | "gorunum" | "guvenlik" | "yardim";
+type Section = "isletme" | "saatler" | "takvim" | "ekip" | "ozellikler" | "gorunum" | "guvenlik" | "yardim";
 const ICONS: Record<Section, string> = {
   isletme: "M4 10 12 4l8 6v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z",
   saatler: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  takvim: "M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9 14l2 2 4-4",
   ekip: "M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM20 19v-1a4 4 0 0 0-3-3.9M15 3.1a4 4 0 0 1 0 7.8",
   ozellikler: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4",
   gorunum: "M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z",
   guvenlik: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
   yardim: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h0",
 };
-const HASH_ALIAS: Record<string, Section> = { sifre: "guvenlik", profil: "isletme" };
+const HASH_ALIAS: Record<string, Section> = { sifre: "guvenlik", profil: "isletme", "takvimime-bagla": "takvim" };
 
 const AUDIT_LABELS: Record<string, string> = {
   "appointment.create": "Randevu oluşturuldu", "appointment.cancel": "Randevu iptal edildi", "appointment.tamamlandi": "Randevu tamamlandı",
   "appointment.gelmedi": "Müşteri gelmedi", "appointment.reschedule": "Randevu taşındı", "appointment.payment": "Randevu ödemesi alındı",
   "service.add": "Hizmet eklendi", "service.update": "Hizmet güncellendi", "service.delete": "Hizmet silindi",
   "staff.add": "Personel eklendi", "staff.update": "Personel güncellendi", "staff.delete": "Personel silindi",
-  "profile.save": "Profil kaydedildi", "profile.publish": "Profil yayına alındı", "profile.unpublish": "Profil yayından kaldırıldı", "reminder.sent": "Hatırlatma gönderildi", "reminder.cancelled": "Hatırlatma iptal edildi",
+  "profile.save": "Profil kaydedildi", "calendar_feed.rotate": "Takvim bağlantısı oluşturuldu", "calendar_feed.delete": "Takvim bağlantısı kapatıldı", "profile.publish": "Profil yayına alındı", "profile.unpublish": "Profil yayından kaldırıldı", "reminder.sent": "Hatırlatma gönderildi", "reminder.cancelled": "Hatırlatma iptal edildi",
   "member.invite": "Ekip üyesi davet edildi", "member.remove": "Ekip üyesi çıkarıldı",
   "customer.sale": "Satış yapıldı", "customer.collect": "Tahsilat yapıldı", "customer.create": "Müşteri eklendi",
   "contract.create": "Sözleşme oluşturuldu", "contract.update": "Sözleşme güncellendi", "contract.delete": "Sözleşme silindi",
@@ -74,6 +79,7 @@ export function SettingsManager(p: Props) {
   const sections: Array<{ key: Section; label: string }> = [
     { key: "isletme", label: "İşletme bilgileri" },
     { key: "saatler", label: "Çalışma saatleri" },
+    { key: "takvim", label: "Takvim bağlantısı" },
     { key: "ekip", label: "Ekip" },
     ...(p.isOwner ? [{ key: "ozellikler" as Section, label: "Özellikler" }] : []),
     { key: "gorunum", label: "Görünüm" },
@@ -191,6 +197,12 @@ export function SettingsManager(p: Props) {
                 </div>
               )}
             </form>
+          </Card>
+        )}
+
+        {tab === "takvim" && (
+          <Card title="Takvimime bağla" desc="Randevularınız Apple, Google veya Outlook takviminize kendiliğinden gelsin.">
+            <CalendarConnect tenantId={p.tenantId} origin={p.origin} initial={p.feed} preview={p.preview} isOwner={p.isOwner} />
           </Card>
         )}
 

@@ -737,3 +737,22 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- Takvim aboneliği (iCal): kullanıcıya özel, gizli bağlantı. Sahip tüm randevuları, üye yalnızca kendi randevularını görür.
+CREATE TABLE IF NOT EXISTS calendar_feeds (
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token text NOT NULL UNIQUE CHECK (char_length(token) >= 32),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_fetched_at timestamptz,
+  PRIMARY KEY (tenant_id, user_id)
+);
+ALTER TABLE calendar_feeds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE calendar_feeds FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON calendar_feeds;
+CREATE POLICY tenant_isolation ON calendar_feeds USING (tenant_id = current_setting('app.tenant_id', true)) WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON calendar_feeds TO organiza_app;
+  END IF;
+END $$;

@@ -1549,6 +1549,47 @@ test("publish: profile saves keep the publish state; only the publish action cha
   await expectAppError(setPublished(db, "pub-1", { published: "evet" }, "x"), 422, "validation");
 });
 
+// ---------- Takvim aboneliği (iCal) ----------
+test("calendar feed: owners get all appointments, staff only theirs; rotate, leave and close revoke the link", async () => {
+  const f = await import("../src/lib/calendar-feed");
+  const { cancelAppointment } = await import("../src/lib/appointments");
+  const { serviceId, staffIds } = await seedBookable("cf-1", 2, true);
+  const owner = await createUser(db, "cf-owner@example.com", "şifre-cf-1234");
+  const member = await createUser(db, "cf-staff@example.com", "şifre-cf-1234");
+  await db.transaction(async (tx) => {
+    await tx.query("INSERT INTO memberships (tenant_id, user_id, role) VALUES ('cf-1', $1, 'owner'), ('cf-1', $2, 'staff')", [owner, member]);
+  });
+  await withTenant(db, "cf-1", (tx) => tx.query("UPDATE staff SET user_id = $1 WHERE id = $2", [member, staffIds[1]]));
+  const a1 = await createAppointment(db, "cf-1", appt(serviceId, "10:00", { staffId: staffIds[0], customerName: "Ayşe; Yılmaz, Test", note: "Satır1\nSatır2", payment: { amountTl: 100 } }), { publicBooking: false });
+  await createAppointment(db, "cf-1", appt(serviceId, "11:00", { staffId: staffIds[1], customerName: "Zeynep Kaya" }), { publicBooking: false });
+  await cancelAppointment(db, "cf-1", a1.id, "x");
+  const now = new Date("2030-05-01T09:00:00Z");
+  const of = await f.rotateFeed(db, "cf-1", owner, owner);
+  const sf = await f.rotateFeed(db, "cf-1", member, member);
+  assert.ok(/^[A-Za-z0-9_-]{32}$/.test(of.token));
+  const ics = (await f.feedIcs(db, "cf-1", of.token, now))!;
+  assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
+  assert.match(ics, /END:VCALENDAR\r\n$/);
+  assert.equal((ics.match(/BEGIN:VEVENT/g) ?? []).length, 2, "sahip tüm randevuları görür");
+  assert.match(ics, /SUMMARY:Ayşe\\; Yılmaz\\, Test · Saç kesimi/, "özel karakterler kaçırılır");
+  assert.match(ics, /STATUS:CANCELLED/, "iptal edilen randevu takvimden düşer");
+  assert.match(ics, /DTSTART:20300514T070000Z/, "İstanbul 10:00 = 07:00 UTC");
+  assert.ok(ics.split("\r\n").every((l) => new TextEncoder().encode(l).length <= 75), "satırlar 75 baytı aşmaz");
+  const sics = (await f.feedIcs(db, "cf-1", sf.token, now))!;
+  assert.equal((sics.match(/BEGIN:VEVENT/g) ?? []).length, 1, "personel yalnızca kendi randevusunu görür");
+  assert.match(sics, /Zeynep Kaya/);
+  assert.ok((await f.getFeed(db, "cf-1", owner))!.lastFetchedAt, "son çekilme zamanı kaydedilir");
+  assert.equal(await f.feedIcs(db, "cf-2", of.token, now), null, "başka işletme adresiyle çalışmaz");
+  assert.equal(await f.feedIcs(db, "cf-1", "kısa", now), null);
+  const old = of.token;
+  await f.rotateFeed(db, "cf-1", owner, owner);
+  assert.equal(await f.feedIcs(db, "cf-1", old, now), null, "yenilenen bağlantının eskisi geçersiz");
+  await db.transaction((tx) => tx.query("DELETE FROM memberships WHERE tenant_id = 'cf-1' AND user_id = $1", [member]));
+  assert.equal(await f.feedIcs(db, "cf-1", sf.token, now), null, "ekipten çıkarılan kullanıcının bağlantısı çalışmaz");
+  await f.deleteFeed(db, "cf-1", owner, owner);
+  assert.equal(await f.getFeed(db, "cf-1", owner), null);
+});
+
 async function main() {
   await setup();
   let failed = 0;

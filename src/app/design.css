@@ -792,7 +792,7 @@ h1, h2, h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0
 .st { display: grid; gap: 20px; min-width: 0; }
 .st-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 18px; background: var(--subtle); overflow-x: auto; scrollbar-width: none; }
 .st-tabs::-webkit-scrollbar { display: none; }
-.st-tab { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 16px; border: 0; border-radius: 14px; background: transparent; color: var(--text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.st-tab { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 12px; border: 0; border-radius: 14px; background: transparent; color: var(--text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .st-tab:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); }
 .st-tab[aria-selected="true"] { background: var(--surface); font-weight: 800; }
 .st-tab[aria-selected="true"] svg { color: var(--accent); }
@@ -838,3 +838,37 @@ h1, h2, h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0
 .pb-card.is-on .pb-dot { background: var(--ok); }
 .pb-card__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pb-card .ap-error { flex-basis: 100%; }
+
+/* Ayarlar: takvim bağlantısı (cc-) */
+.cc { display: grid; gap: 16px; }
+.cc-hero { display: grid; gap: 16px; padding: clamp(18px, 3vw, 26px); border-radius: 20px; background: #134455; color: #F4F3EF; }
+.cc-status { display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 600; }
+.cc-dot { width: 10px; height: 10px; border-radius: 999px; background: #9AA5A8; }
+.cc-hero.is-on .cc-dot { background: #6EE7B7; }
+.cc-hero__body { display: flex; align-items: center; gap: 16px; }
+.cc-cal { flex: none; display: grid; grid-template-rows: 22px 1fr; width: 72px; height: 76px; border-radius: 16px; overflow: hidden; background: #F4F3EF; color: #134455; text-align: center; }
+.cc-cal span { background: #C9A266; color: #252829; font-size: .72rem; font-weight: 800; text-transform: uppercase; line-height: 22px; }
+.cc-cal strong { font-size: 1.9rem; line-height: 52px; }
+.cc-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; flex: 1; min-width: 0; }
+.cc-events li { padding: 10px 14px; border-radius: 12px; border-left: 3px solid #C9A266; background: rgba(255, 255, 255, .1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-events b { margin-right: 10px; color: #E6C78E; font-variant-numeric: tabular-nums; }
+.cc-events .cc-empty { border-left-color: rgba(255, 255, 255, .3); color: #C9DCE2; }
+.cc-start { display: grid; gap: 12px; justify-items: start; }
+.cc-start p { margin: 0; }
+.cc-options { display: grid; gap: 10px; }
+.cc-opt { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; color: var(--text); text-decoration: none; }
+.cc-opt:hover { border-color: var(--accent); text-decoration: none; }
+.cc-opt__ico { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: var(--subtle); color: var(--text); }
+.cc-opt__text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.cc-opt__text span { color: var(--muted); font-size: .88rem; }
+.cc-opt__go { color: var(--muted); font-size: 1.4rem; }
+.cc-actions { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 8px; padding: 4px 0; }
+.cc-link { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; border-radius: 10px; }
+.cc-link:hover { background: var(--subtle); }
+.cc-link--danger { color: var(--err); }
+.cc-warn { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--gold-100); font-size: .88rem; }
+.cc-note { margin: 0; color: var(--muted); font-size: .88rem; }
+
+/* Koyu temada durum renkleri: koyu zemin üzerinde okunabilir tonlar. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ok: #6FD39C; --err: #F4877C; --warn: #E2B46C; } }
+:root[data-theme="dark"] { --ok: #6FD39C; --err: #F4877C; --warn: #E2B46C; }
