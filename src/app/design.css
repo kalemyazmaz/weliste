@@ -828,3 +828,13 @@ h1, h2, h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0
 .st-q summary { padding: 10px 0; font-weight: 700; cursor: pointer; }
 .st-q p { margin: 0 0 12px; color: var(--text); line-height: 1.55; }
 .st-links { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* İşletme profili: yayın durumu kartı */
+.pb-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 20px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--gold-100); }
+.pb-card.is-on { background: color-mix(in srgb, var(--ok) 10%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); }
+.pb-card__text { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1 1 320px; }
+.pb-card__text p { margin: 2px 0 0; color: var(--text); font-size: .9rem; }
+.pb-dot { flex: none; width: 10px; height: 10px; margin-top: 6px; border-radius: 999px; background: var(--warn); }
+.pb-card.is-on .pb-dot { background: var(--ok); }
+.pb-card__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pb-card .ap-error { flex-basis: 100%; }

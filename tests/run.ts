@@ -1531,6 +1531,24 @@ test("excel: report workbook has all sheets; templates round-trip through import
   await expectAppError(x.parseUpload(new TextEncoder().encode("bozuk").buffer as ArrayBuffer, "musteriler"), 422, "validation");
 });
 
+// ---------- Yayın durumu ----------
+test("publish: profile saves keep the publish state; only the publish action changes it and updates the listing", async () => {
+  const { saveProfile, setPublished, getProfile } = await import("../src/lib/workspace");
+  await seedBookable("pub-1", 0, true);
+  await setSector("pub-1", "sac-makyaj");
+  const listed = async () => (await db.transaction((tx) => tx.query<{ published: boolean }>("SELECT published FROM booking_listings WHERE tenant_id = 'pub-1'"))).rows[0]?.published ?? false;
+  assert.equal((await getProfile(db, "pub-1")).published, true);
+  await saveProfile(db, "pub-1", { description: "Yeni tanıtım", phone: "", address: "", email: "" }, "x");
+  assert.equal((await getProfile(db, "pub-1")).published, true, "yayın alanı gönderilmeyince korunur");
+  assert.equal(await setPublished(db, "pub-1", { published: false }, "x"), false);
+  assert.equal((await getProfile(db, "pub-1")).published, false);
+  assert.equal(await listed(), false, "listeden kalkar");
+  assert.equal((await getProfile(db, "pub-1")).description, "Yeni tanıtım", "diğer alanlara dokunulmaz");
+  await setPublished(db, "pub-1", { published: true }, "x");
+  assert.equal(await listed(), true);
+  await expectAppError(setPublished(db, "pub-1", { published: "evet" }, "x"), 422, "validation");
+});
+
 async function main() {
   await setup();
   let failed = 0;

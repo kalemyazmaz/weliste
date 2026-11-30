@@ -194,7 +194,7 @@ function parseDays(raw: unknown): DayHours[] | null {
   return days;
 }
 
-export function parseProfile(raw: unknown): ProfileRow & { dayHoursInput: DayHours[] | null } {
+export function parseProfile(raw: unknown): Omit<ProfileRow, "published"> & { published: boolean | null; dayHoursInput: DayHours[] | null } {
   const b = (raw ?? {}) as Record<string, unknown>;
   const email = clean(b.email, 254);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError(422, "validation", ["email"]);
@@ -210,7 +210,8 @@ export function parseProfile(raw: unknown): ProfileRow & { dayHoursInput: DayHou
     phone: clean(b.phone, 30),
     email,
     address: clean(b.address, 300),
-    published: b.published === true || b.published === "true",
+    // Gönderilmezse mevcut yayın durumu korunur (yayın İşletme profili sayfasından değiştirilir).
+    published: b.published === undefined ? null : b.published === true || b.published === "true",
     opensMin: opensMin!,
     closesMin: closesMin!,
     dayHours: [],
@@ -227,14 +228,34 @@ export async function saveProfile(db: Db, tenantId: string, raw: unknown, actor?
       `INSERT INTO tenant_profiles (tenant_id, description, phone, email, address, published, opens_min, closes_min, day_hours, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, now())
        ON CONFLICT (tenant_id) DO UPDATE SET description = EXCLUDED.description, phone = EXCLUDED.phone, email = EXCLUDED.email,
-         address = EXCLUDED.address, published = EXCLUDED.published, opens_min = EXCLUDED.opens_min,
+         address = EXCLUDED.address, published = COALESCE($10, tenant_profiles.published), opens_min = EXCLUDED.opens_min,
          closes_min = EXCLUDED.closes_min,
          day_hours = COALESCE(EXCLUDED.day_hours, tenant_profiles.day_hours), updated_at = now()`,
-      [tenantId, p.description, p.phone, p.email, p.address, p.published, p.opensMin, p.closesMin, p.dayHoursInput ? JSON.stringify(p.dayHoursInput) : null],
+      [tenantId, p.description, p.phone, p.email, p.address, p.published ?? false, p.opensMin, p.closesMin, p.dayHoursInput ? JSON.stringify(p.dayHoursInput) : null, p.published],
     );
     await audit(tx, tenantId, actor, "profile.save", tenantId, { published: p.published });
   });
   if (tenant.sector) {
-    await syncBookingListing(db, tenantId, tenant.sector, tenant.name, tenant.city, p.description, p.published);
+    const cur = await withTenant(db, tenantId, (tx) => tx.query<{ published: boolean }>("SELECT published FROM tenant_profiles"));
+    await syncBookingListing(db, tenantId, tenant.sector, tenant.name, tenant.city, p.description, Boolean(cur.rows[0]?.published));
   }
+}
+
+// Yalnızca yayın durumunu değiştirir; diğer profil alanlarına dokunmaz.
+export async function setPublished(db: Db, tenantId: string, raw: unknown, actor?: string): Promise<boolean> {
+  const v = (raw as Record<string, unknown> | null)?.published;
+  if (typeof v !== "boolean") throw new AppError(422, "validation", ["published"]);
+  const tenant = await getTenant(db, tenantId);
+  if (!tenant) throw new AppError(404, "not_found");
+  const description = await withTenant(db, tenantId, async (tx) => {
+    const r = await tx.query<{ description: string }>(
+      `INSERT INTO tenant_profiles (tenant_id, published, updated_at) VALUES ($1, $2, now())
+       ON CONFLICT (tenant_id) DO UPDATE SET published = EXCLUDED.published, updated_at = now() RETURNING description`,
+      [tenantId, v],
+    );
+    await audit(tx, tenantId, actor, v ? "profile.publish" : "profile.unpublish", tenantId, {});
+    return r.rows[0]?.description ?? "";
+  });
+  if (tenant.sector) await syncBookingListing(db, tenantId, tenant.sector, tenant.name, tenant.city, description, v);
+  return v;
 }

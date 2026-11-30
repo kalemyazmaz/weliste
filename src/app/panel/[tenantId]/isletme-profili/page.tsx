@@ -11,6 +11,7 @@ import { getBusinessProfile } from "@/lib/business-profile";
 import { listServices } from "@/lib/workspace";
 import { isSectorKey, SECTORS } from "@/lib/sectors";
 import { PanelShell } from "@/components/panel-shell";
+import { PublishCard } from "./PublishCard";
 import { BusinessProfileEditor } from "./BusinessProfileEditor";
 
 export const dynamic = "force-dynamic";
@@ -41,11 +42,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
       publicHref={`/randevu/${tenant.sector}/${tenantId}`}
       title="İşletme profili"
     >
-      {!wp.published && (
-        <p role="status" style={{ margin: "0 0 16px", padding: 14, borderRadius: 14, background: "var(--gold-100)", color: "var(--text)" }}>
-          Profil yayında değil. Müşteriler işletmenizi sektör listesinde ve müşteri sayfasında göremez. Yayınlamak için <a href={`/panel/${tenantId}/ayarlar`} style={{ color: "var(--accent)", fontWeight: 700 }}>işletme ayarlarındaki</a> “Profili yayınla” seçeneğini işaretleyin.
-        </p>
-      )}
+      <PublishCard tenantId={tenantId} published={wp.published} publicHref={`/randevu/${tenant.sector}/${tenantId}`} serviceCount={services.length} />
       <BusinessProfileEditor tenantId={tenantId} profile={profile} serviceCount={services.length} />
       {modules.preview !== false && (
         <section style={{ display: "grid", gap: 12, marginTop: 20 }}>

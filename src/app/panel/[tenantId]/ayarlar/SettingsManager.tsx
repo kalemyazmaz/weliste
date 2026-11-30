@@ -43,7 +43,7 @@ const AUDIT_LABELS: Record<string, string> = {
   "appointment.gelmedi": "Müşteri gelmedi", "appointment.reschedule": "Randevu taşındı", "appointment.payment": "Randevu ödemesi alındı",
   "service.add": "Hizmet eklendi", "service.update": "Hizmet güncellendi", "service.delete": "Hizmet silindi",
   "staff.add": "Personel eklendi", "staff.update": "Personel güncellendi", "staff.delete": "Personel silindi",
-  "profile.save": "Profil kaydedildi", "reminder.sent": "Hatırlatma gönderildi", "reminder.cancelled": "Hatırlatma iptal edildi",
+  "profile.save": "Profil kaydedildi", "profile.publish": "Profil yayına alındı", "profile.unpublish": "Profil yayından kaldırıldı", "reminder.sent": "Hatırlatma gönderildi", "reminder.cancelled": "Hatırlatma iptal edildi",
   "member.invite": "Ekip üyesi davet edildi", "member.remove": "Ekip üyesi çıkarıldı",
   "customer.sale": "Satış yapıldı", "customer.collect": "Tahsilat yapıldı", "customer.create": "Müşteri eklendi",
   "contract.create": "Sözleşme oluşturuldu", "contract.update": "Sözleşme güncellendi", "contract.delete": "Sözleşme silindi",
@@ -106,7 +106,7 @@ export function SettingsManager(p: Props) {
     const res = await fetch(`/api/tenants/${p.tenantId}/profile`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...profile, dayHours: days.map((d) => ({ on: d.on, opensAt: d.opensAt, closesAt: d.closesAt })) }),
+      body: JSON.stringify({ description: profile.description, phone: profile.phone, address: profile.address, email: profile.email, dayHours: days.map((d) => ({ on: d.on, opensAt: d.opensAt, closesAt: d.closesAt })) }),
     });
     setBusy(false);
     if (!res.ok) {
@@ -155,11 +155,7 @@ export function SettingsManager(p: Props) {
                 <textarea className="ap-input" rows={4} value={profile.description} onChange={(e) => setProfile({ ...profile, description: e.target.value })} disabled={ro} />
                 <span className="st-hint">Firma sayfanızda ve sektör listesinde görünür.</span>
               </label>
-              <label className="st-check st-wide">
-                <input type="checkbox" checked={profile.published} onChange={(e) => setProfile({ ...profile, published: e.target.checked })} disabled={ro} />
-                <span><strong>Profili yayınla</strong><small>Yayındayken işletmeniz sektör sayfasında görünür ve müşteriler randevu veya teklif isteyebilir.</small></span>
-              </label>
-              <p className="st-hint st-wide">Logo, kapak, galeri, olanaklar ve yorumlar <Link href={`/panel/${p.tenantId}/isletme-profili`}>İşletme profili</Link> sayfasındadır.</p>
+              <p className="st-hint st-wide">Profili yayınlama, logo, kapak, galeri, olanaklar ve yorumlar <Link href={`/panel/${p.tenantId}/isletme-profili`}>İşletme profili</Link> sayfasındadır.</p>
               {!ro && <div className="st-actions st-wide"><button type="submit" className="btn btn--primary btn--sm" disabled={busy}>{busy ? "Kaydediliyor…" : "Değişiklikleri kaydet"}</button>{status("isletme")}</div>}
             </form>
           </Card>
@@ -244,7 +240,7 @@ export function SettingsManager(p: Props) {
             <div className="st-faq">
               {[
                 ["Randevu nasıl eklerim?", <>Randevular sayfasında <strong>+ Yeni randevu</strong> düğmesine basın. Kayıtlı müşteri seçebilir veya yeni müşteri oluşturabilir, ürün ve ödeme ekleyebilirsiniz.</>],
-                ["Firmam neden sitede görünmüyor?", <><strong>İşletme bilgileri</strong> bölümünde &quot;Profili yayınla&quot; seçili olmalı ve en az bir hizmet tanımlanmış olmalı.</>],
+                ["Firmam neden sitede görünmüyor?", <><Link href={`/panel/${p.tenantId}/isletme-profili`}>İşletme profili</Link> sayfasının üstündeki <strong>Profili yayınla</strong> düğmesine basın. En az bir hizmet tanımlamanızı öneririz.</>],
                 ["Müşteriden nasıl tahsilat yaparım?", <>Müşterilerim sayfasında müşteriye tıklayıp <strong>Tahsilat yap</strong> düğmesini kullanın. Tutar açık bakiyeye en eskiden başlayarak uygulanır ve kasaya yazılır.</>],
                 ["Sözleşme metnini nereden değiştiririm?", <>Şablonlar <Link href={`/panel/${p.tenantId}/sozlesme-sablonlari`}>Sözleşme şablonları</Link> sayfasındadır. Müşteriye özel sözleşmeyi müşteri penceresindeki Sözleşmeler sekmesinden düzenleyebilirsiniz.</>],
                 ["Verilerimi Excel'e nasıl alırım?", <><Link href={`/panel/${p.tenantId}/raporlar`}>Raporlar</Link> sayfasında dönemi seçip <strong>Excel indir</strong> deyin. Aynı sayfadan şablonla müşteri, personel, gelir-gider ve randevu içe aktarabilirsiniz.</>],
