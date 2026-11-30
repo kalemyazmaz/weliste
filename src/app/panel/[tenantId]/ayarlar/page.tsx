@@ -48,6 +48,9 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
     >
       <SettingsManager
         tenantId={tenantId}
+        tenantName={tenant.name}
+        sectorLabel={SECTORS[tenant.sector as SectorKey]?.label ?? null}
+        userEmail={user.email}
         sector={tenant.sector}
         members={members}
         audit={audit}

@@ -30,15 +30,7 @@ export function ThemeChooser() {
   }
 
   return (
-    <section style={{ display: "grid", gap: 14, padding: 18, borderRadius: 18, border: "1px solid var(--line)", background: "var(--surface)" }}>
-      <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Görünüm</h2>
-      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 14, display: "grid", placeItems: "center", background: "#5B5BD6", color: "#fff", fontSize: 20 }}>☾</span>
-        <div style={{ display: "grid", gap: 2 }}>
-          <strong>Tema</strong>
-          <span style={{ color: "var(--muted)", fontSize: ".9rem" }}>{LABELS[theme]}</span>
-        </div>
-      </div>
+    <div style={{ display: "grid", gap: 10, maxWidth: 520 }}>
       <div role="radiogroup" aria-label="Tema" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, padding: 4, borderRadius: 14, background: "var(--bg)", border: "1px solid var(--line)" }}>
         {(["light", "dark", "system"] as Theme[]).map((t) => (
           <button
@@ -53,7 +45,7 @@ export function ThemeChooser() {
           </button>
         ))}
       </div>
-      <p style={{ margin: 0, color: "var(--muted)", fontSize: ".85rem" }}>Sistem seçeneği, cihazınızın görünüm ayarını otomatik takip eder.</p>
-    </section>
+      <p style={{ margin: 0, color: "var(--muted)", fontSize: ".85rem" }}>Seçili: {LABELS[theme]}. Sistem seçeneği, cihazınızın görünüm ayarını otomatik takip eder.</p>
+    </div>
   );
 }
