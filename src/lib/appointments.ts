@@ -4,7 +4,7 @@ import { AppError } from "./errors";
 import { audit, normalizePhone } from "./service";
 import { queueReminders } from "./reminders";
 import { ALL_SCOPE, Scope, scopeArgs } from "./scope";
-import { recordAppointmentIncome } from "./ledger";
+import { nextReceiptNo, recordAppointmentIncome } from "./ledger";
 
 // Genel sektör randevusu. Saat dilimi Türkiye (UTC+3, yaz saati uygulaması yok).
 // Çalışma saatleri ve adım aralığı şimdilik sabit; kiracı bazlı ayar sonraki sürümde.
@@ -78,7 +78,80 @@ export function parseAppointmentInput(raw: unknown): AppointmentInput {
   return { serviceId, staffId, date, time, customerName, customerPhone: customerPhone! };
 }
 
-interface ServiceRef { id: string; name: string; durationMin: number }
+interface ServiceRef { id: string; name: string; durationMin: number; priceTl: number }
+export const PAY_METHODS = ["nakit", "kart", "havale"] as const;
+export type PayMethod = (typeof PAY_METHODS)[number];
+
+// İşletme panelinden eklenen randevunun ekleri: ürünler, ilk ödeme, not ve müşteri kartı.
+export interface AppointmentExtras {
+  items: Array<{ productId: string; qty: number }>;
+  payment: { amountTl: number; method: PayMethod } | null;
+  note: string;
+  customerEmail: string;
+  saveCustomer: boolean;
+}
+
+function parsePayment(raw: unknown, field = "payment"): { amountTl: number; method: PayMethod } | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const p = raw as Record<string, unknown>;
+  if (p.amountTl === undefined || p.amountTl === null || p.amountTl === "" || Number(p.amountTl) === 0) return null;
+  const amount = Math.round(Number(p.amountTl) * 100) / 100;
+  const method = typeof p.method === "string" ? p.method : "nakit";
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new AppError(422, "validation", [`${field}.amountTl`]);
+  if (!(PAY_METHODS as readonly string[]).includes(method)) throw new AppError(422, "validation", [`${field}.method`]);
+  return { amountTl: amount, method: method as PayMethod };
+}
+
+export function parseExtras(raw: unknown): AppointmentExtras {
+  const b = (raw ?? {}) as Record<string, unknown>;
+  const bad: string[] = [];
+  const rawItems = Array.isArray(b.items) ? b.items : [];
+  if (rawItems.length > 20) bad.push("items");
+  const items = rawItems.slice(0, 20).map((it) => {
+    const x = (it ?? {}) as Record<string, unknown>;
+    const productId = typeof x.productId === "string" ? x.productId.slice(0, 80) : "";
+    const qty = Number(x.qty ?? 1);
+    if (!productId) bad.push("items");
+    if (!Number.isInteger(qty) || qty < 1 || qty > 99) bad.push("items");
+    return { productId, qty };
+  });
+  const note = typeof b.note === "string" ? b.note.trim() : "";
+  if (note.length > 500) bad.push("note");
+  const customerEmail = typeof b.customerEmail === "string" ? b.customerEmail.trim().toLowerCase() : "";
+  if (customerEmail && (customerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail))) bad.push("customerEmail");
+  if (bad.length) throw new AppError(422, "validation", [...new Set(bad)]);
+  return { items, payment: parsePayment(b.payment), note, customerEmail, saveCustomer: b.saveCustomer === true };
+}
+
+// Ödemeyi randevuya ve kasaya (gelir) yazar. Kasa kaydı randevuya değil ödemeye bağlıdır;
+// randevu tamamlanınca yalnızca kalan bakiye ayrıca gelir olarak yazılır.
+async function writePayment(tx: Queryable, tenantId: string, a: { id: string; serviceName: string; staffId: string | null; phone: string }, p: { amountTl: number; method: PayMethod }): Promise<void> {
+  const receipt = await nextReceiptNo(tx, tenantId);
+  const ledgerId = randomUUID();
+  await tx.query(
+    `INSERT INTO ledger_entries (id, tenant_id, kind, category, description, amount_tl, method, staff_id, customer_phone, receipt_no)
+     VALUES ($1, $2, 'gelir', 'Randevu ödemesi', $3, $4, $5, $6, $7, $8)`,
+    [ledgerId, tenantId, a.serviceName.slice(0, 300), p.amountTl, p.method, a.staffId, a.phone, receipt],
+  );
+  await tx.query(
+    "INSERT INTO appointment_payments (id, tenant_id, appointment_id, amount_tl, method, ledger_entry_id) VALUES ($1, $2, $3, $4, $5, $6)",
+    [randomUUID(), tenantId, a.id, p.amountTl, p.method, ledgerId],
+  );
+}
+
+// Randevunun toplamı ve ödenen tutar (kuruş hassasiyetinde).
+export async function appointmentBalance(tx: Queryable, id: string): Promise<{ total: number; paid: number; balance: number }> {
+  const r = await tx.query<{ total: string; paid: string }>(
+    `SELECT (COALESCE(a.service_price_tl, s.price_tl, 0) + COALESCE((SELECT sum(qty * unit_price_tl) FROM appointment_items i WHERE i.appointment_id = a.id), 0))::text AS total,
+            COALESCE((SELECT sum(amount_tl) FROM appointment_payments p WHERE p.appointment_id = a.id), 0)::text AS paid
+     FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.id = $1`,
+    [id],
+  );
+  const total = Number(r.rows[0]?.total ?? 0);
+  const paid = Number(r.rows[0]?.paid ?? 0);
+  return { total, paid, balance: Math.round((total - paid) * 100) / 100 };
+}
+
 interface Busy { staffId: string | null; start: number; end: number }
 
 export interface Hours { open: number; close: number }
@@ -105,10 +178,10 @@ async function loadProfile(tx: Queryable, tenantId: string, requirePublished: bo
 }
 
 async function loadService(tx: Queryable, id: string): Promise<ServiceRef> {
-  const r = await tx.query("SELECT id, name, duration_min FROM services WHERE id = $1", [id]);
+  const r = await tx.query("SELECT id, name, duration_min, price_tl::text AS price FROM services WHERE id = $1", [id]);
   const row = r.rows[0];
   if (!row) throw new AppError(422, "validation", ["serviceId"]);
-  return { id: String(row.id), name: String(row.name), durationMin: Number(row.duration_min) };
+  return { id: String(row.id), name: String(row.name), durationMin: Number(row.duration_min), priceTl: Number(row.price) };
 }
 
 // Aday personel: seçilen kişi, ya da tüm ekip. Ekip yoksa tek kapasiteli "atanmamış" kaynak.
@@ -186,6 +259,8 @@ export async function createAppointment(
   opts: { actor?: string; publicBooking: boolean; forceStaffId?: string },
 ): Promise<CreatedAppointment> {
   const input = parseAppointmentInput(raw);
+  // Ekler yalnızca işletme panelinden gelir; herkese açık randevu formu ürün veya ödeme gönderemez.
+  const extras = opts.publicBooking ? null : parseExtras(raw);
   const min = timeToMin(input.time)!;
   return withTenant(db, tenantId, async (tx) => {
     await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`appt:${tenantId}`]);
@@ -206,10 +281,32 @@ export async function createAppointment(
     const startsAt = new Date(start).toISOString();
     const endsAt = new Date(end).toISOString();
     await tx.query(
-      `INSERT INTO appointments (id, tenant_id, service_id, service_name, staff_id, customer_name, customer_phone, starts_at, ends_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [id, tenantId, svc.id, svc.name, picked, input.customerName, input.customerPhone, startsAt, endsAt],
+      `INSERT INTO appointments (id, tenant_id, service_id, service_name, staff_id, customer_name, customer_phone, starts_at, ends_at, service_price_tl, note)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [id, tenantId, svc.id, svc.name, picked, input.customerName, input.customerPhone, startsAt, endsAt, svc.priceTl, extras?.note ?? ""],
     );
+    if (extras) {
+      for (const it of extras.items) {
+        const pr = await tx.query<{ name: string; price: string }>("SELECT name, price_tl::text AS price FROM products WHERE id = $1", [it.productId]);
+        if (!pr.rows.length) throw new AppError(422, "validation", ["items"]);
+        await tx.query(
+          "INSERT INTO appointment_items (id, tenant_id, appointment_id, product_id, name, qty, unit_price_tl) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+          [randomUUID(), tenantId, id, it.productId, pr.rows[0].name, it.qty, pr.rows[0].price],
+        );
+      }
+      if (extras.saveCustomer || extras.customerEmail) {
+        await tx.query(
+          `INSERT INTO customer_profiles (tenant_id, customer_phone, name, email) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (tenant_id, customer_phone) DO UPDATE SET email = CASE WHEN EXCLUDED.email <> '' THEN EXCLUDED.email ELSE customer_profiles.email END`,
+          [tenantId, input.customerPhone, input.customerName, extras.customerEmail],
+        );
+      }
+      if (extras.payment) {
+        const { total } = await appointmentBalance(tx, id);
+        if (extras.payment.amountTl > total) throw new AppError(422, "validation", ["payment.amountTl"]);
+        await writePayment(tx, tenantId, { id, serviceName: svc.name, staffId: picked, phone: input.customerPhone }, extras.payment);
+      }
+    }
     // Denetim kaydında müşteri adı ve telefonu tutulmaz; yalnızca işlemin özeti.
     await audit(tx, tenantId, opts.actor, "appointment.create", id, { service: svc.name, startsAt, staffId: picked });
     return { id, startsAt, endsAt, staffId: picked };
@@ -308,5 +405,82 @@ export async function cancelAppointment(db: Db, tenantId: string, id: string, ac
     const r = await tx.query("UPDATE appointments SET status = 'iptal' WHERE id = $1 AND status = 'onaylandi' AND ($2::boolean OR staff_id = $3) RETURNING id", [id, ...scopeArgs(scope)]);
     if (!r.rows.length) throw new AppError(404, "not_found");
     await audit(tx, tenantId, actor, "appointment.cancel", id, {});
+  });
+}
+
+// Onaylı randevuya ödeme ekler. Ödeme kalan bakiyeyi aşamaz.
+export async function addAppointmentPayment(db: Db, tenantId: string, id: string, raw: unknown, actor?: string, scope: Scope = ALL_SCOPE): Promise<{ balance: number }> {
+  const p = parsePayment((raw ?? {}) as Record<string, unknown>, "payment");
+  if (!p) throw new AppError(422, "validation", ["payment.amountTl"]);
+  return withTenant(db, tenantId, async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`pay:${id}`]);
+    const r = await tx.query<Record<string, unknown>>(
+      "SELECT id, service_name, staff_id, customer_phone FROM appointments WHERE id = $1 AND status = 'onaylandi' AND ($2::boolean OR staff_id = $3)",
+      [id, ...scopeArgs(scope)],
+    );
+    if (!r.rows.length) throw new AppError(404, "not_found");
+    const { balance } = await appointmentBalance(tx, id);
+    if (p.amountTl > balance + 0.001) throw new AppError(422, "validation", ["payment.amountTl"]);
+    const a = r.rows[0];
+    await writePayment(tx, tenantId, { id, serviceName: String(a.service_name), staffId: a.staff_id ? String(a.staff_id) : null, phone: String(a.customer_phone) }, p);
+    await audit(tx, tenantId, actor, "appointment.payment", id, { amountTl: p.amountTl, method: p.method });
+    return { balance: Math.round((balance - p.amountTl) * 100) / 100 };
+  });
+}
+
+export interface CalendarAppointment extends AppointmentRow {
+  staffName: string | null;
+  note: string;
+  serviceTl: number;
+  items: Array<{ name: string; qty: number; unitTl: number }>;
+  payments: Array<{ amountTl: number; method: string; at: string }>;
+  totalTl: number;
+  paidTl: number;
+  balanceTl: number;
+}
+
+// Tarih aralığındaki randevular (from dahil, to hariç; YYYY-MM-DD, İstanbul günü). En fazla 62 gün.
+export async function listAppointmentsRange(db: Db, tenantId: string, from: string, to: string, scope: Scope = ALL_SCOPE): Promise<CalendarAppointment[]> {
+  if (!isRealDate(from) || !isRealDate(to)) throw new AppError(422, "validation", ["date"]);
+  const start = dayBounds(from).start;
+  const end = dayBounds(to).start;
+  if (end <= start || end - start > 62 * DAY_MS) throw new AppError(422, "validation", ["date"]);
+  return withTenant(db, tenantId, async (tx) => {
+    const r = await tx.query<Row>(
+      `SELECT a.id, a.service_name, a.staff_id, st.name AS staff_name, a.customer_name, a.customer_phone, a.starts_at, a.ends_at, a.status, a.note,
+              COALESCE(a.service_price_tl, sv.price_tl, 0)::text AS service_tl
+       FROM appointments a LEFT JOIN staff st ON st.id = a.staff_id LEFT JOIN services sv ON sv.id = a.service_id
+       WHERE a.starts_at >= $1 AND a.starts_at < $2 AND ($3::boolean OR a.staff_id = $4) ORDER BY a.starts_at LIMIT 1000`,
+      [new Date(start).toISOString(), new Date(end).toISOString(), ...scopeArgs(scope)],
+    );
+    const ids = r.rows.map((x) => String(x.id));
+    const items = ids.length ? (await tx.query<Row>("SELECT appointment_id, name, qty, unit_price_tl::text AS unit FROM appointment_items WHERE appointment_id = ANY($1) ORDER BY created_at", [ids])).rows : [];
+    const pays = ids.length ? (await tx.query<Row>("SELECT appointment_id, amount_tl::text AS amount, method, created_at FROM appointment_payments WHERE appointment_id = ANY($1) ORDER BY created_at", [ids])).rows : [];
+    return r.rows.map((x) => {
+      const id = String(x.id);
+      const its = items.filter((i) => i.appointment_id === id).map((i) => ({ name: String(i.name), qty: Number(i.qty), unitTl: Number(i.unit) }));
+      const ps = pays.filter((p) => p.appointment_id === id).map((p) => ({ amountTl: Number(p.amount), method: String(p.method), at: new Date(p.created_at as string).toISOString() }));
+      const serviceTl = Number(x.service_tl);
+      const totalTl = serviceTl + its.reduce((a, i) => a + i.qty * i.unitTl, 0);
+      const paidTl = ps.reduce((a, p) => a + p.amountTl, 0);
+      return {
+        id,
+        serviceName: String(x.service_name),
+        staffId: x.staff_id ? String(x.staff_id) : null,
+        staffName: x.staff_name ? String(x.staff_name) : null,
+        customerName: String(x.customer_name),
+        customerPhone: String(x.customer_phone),
+        startsAt: new Date(x.starts_at as string).toISOString(),
+        endsAt: new Date(x.ends_at as string).toISOString(),
+        status: x.status as AppointmentRow["status"],
+        note: String(x.note ?? ""),
+        serviceTl,
+        items: its,
+        payments: ps,
+        totalTl,
+        paidTl,
+        balanceTl: Math.round((totalTl - paidTl) * 100) / 100,
+      };
+    });
   });
 }

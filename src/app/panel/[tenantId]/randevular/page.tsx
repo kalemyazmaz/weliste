@@ -6,10 +6,12 @@ import { currentUser, membershipRole } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { SESSION_COOKIE } from "@/lib/http";
 import { getTenant } from "@/lib/service";
-import { listAppointments } from "@/lib/appointments";
+import { listAppointmentsRange } from "@/lib/appointments";
+import { listProducts } from "@/lib/products";
+import { listCustomers } from "@/lib/customers";
 import { getProfile, listServices, listStaff } from "@/lib/workspace";
 import { isSectorKey, SECTORS } from "@/lib/sectors";
-import { AppointmentManager } from "./AppointmentManager";
+import { AppointmentCalendar, type View } from "./AppointmentCalendar";
 import { ReminderList } from "./ReminderList";
 import { PanelShell } from "@/components/panel-shell";
 import { listQueuedReminders, queueReminders } from "@/lib/reminders";
@@ -18,7 +20,6 @@ import { scopeFor } from "@/lib/scope";
 export const dynamic = "force-dynamic";
 
 const DAY_KEY = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/Istanbul" });
-const DAY_LABEL = new Intl.DateTimeFormat("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Istanbul" });
 
 function shiftDay(day: string, delta: number): string {
   const d = new Date(`${day}T12:00:00+03:00`);
@@ -26,10 +27,21 @@ function shiftDay(day: string, delta: number): string {
   return DAY_KEY.format(d);
 }
 
+// Görünüme göre gösterilen aralık: [from, to). Ay görünümü pazartesiden başlayan 6 haftalık ızgaradır.
+function rangeFor(view: View, day: string): { from: string; to: string } {
+  const monday = (d: string) => shiftDay(d, -((new Date(`${d}T12:00:00+03:00`).getUTCDay() + 6) % 7));
+  if (view === "hafta") { const f = monday(day); return { from: f, to: shiftDay(f, 7) }; }
+  if (view === "ay") { const f = monday(`${day.slice(0, 7)}-01`); return { from: f, to: shiftDay(f, 42) }; }
+  if (view === "liste") return { from: day, to: shiftDay(day, 30) };
+  return { from: day, to: shiftDay(day, 1) };
+}
+const VIEWS: View[] = ["gun", "hafta", "ay", "liste"];
+
 // Randevu sektörü işletmelerinin günlük randevu ekranı. Yalnızca üyeler görür.
-export default async function AppointmentsPage({ params, searchParams }: { params: Promise<{ tenantId: string }>; searchParams: Promise<{ gun?: string; tel?: string; ad?: string }> }) {
+export default async function AppointmentsPage({ params, searchParams }: { params: Promise<{ tenantId: string }>; searchParams: Promise<{ gun?: string; tel?: string; ad?: string; gorunum?: string }> }) {
   const { tenantId } = await params;
-  const { gun, tel, ad } = await searchParams;
+  const { gun, tel, ad, gorunum } = await searchParams;
+  const view: View = VIEWS.includes(gorunum as View) ? (gorunum as View) : "gun";
   const initialPhone = tel && /^\d{10,15}$/.test(tel) ? tel : "";
   const initialName = ad ? ad.slice(0, 120) : "";
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
@@ -45,19 +57,19 @@ export default async function AppointmentsPage({ params, searchParams }: { param
   if (!tenant) notFound();
 
   const today = DAY_KEY.format(new Date());
-  const day = gun && /^\d{4}-\d{2}-\d{2}$/.test(gun) ? gun : today;
-  const [items, services, staff, profile] = await Promise.all([
-    listAppointments(db, tenantId, day, scope),
+  const day = gun && /^\d{4}-\d{2}-\d{2}$/.test(gun) && !Number.isNaN(new Date(`${gun}T12:00:00+03:00`).getTime()) ? gun : today;
+  const range = rangeFor(view, day);
+  const [items, services, staff, profile, products, customers] = await Promise.all([
+    listAppointmentsRange(db, tenantId, range.from, range.to, scope),
     listServices(db, tenantId),
     listStaff(db, tenantId),
     getProfile(db, tenantId),
+    modules.products ? listProducts(db, tenantId) : Promise.resolve(null),
+    listCustomers(db, tenantId, scope),
   ]);
   // Yaklaşan randevuların hatırlatmaları kuyruğa alınır; bekleyenler panelde listelenir.
   await queueReminders(db, tenantId);
   const reminders = await listQueuedReminders(db, tenantId, scope);
-  // Seçilen günün saatleri (kapalı günde null).
-  const weekday = new Date(`${day}T12:00:00+03:00`).getUTCDay();
-  const dayHours = profile.dayHours[weekday] ?? null;
   const sectorLabel = tenant.sector && isSectorKey(tenant.sector) ? SECTORS[tenant.sector].label : null;
 
   return (
@@ -78,23 +90,24 @@ export default async function AppointmentsPage({ params, searchParams }: { param
         </section>
       ) : (
         <>
-          <nav aria-label="Gün seçimi" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <Link href={`/panel/${tenantId}/randevular?gun=${shiftDay(day, -1)}`}>← Önceki gün</Link>
-            <strong style={{ textTransform: "capitalize" }}>{DAY_LABEL.format(new Date(`${day}T12:00:00+03:00`))}</strong>
-            <Link href={`/panel/${tenantId}/randevular?gun=${shiftDay(day, 1)}`}>Sonraki gün →</Link>
-            {day !== today && <Link href={`/panel/${tenantId}/randevular`}>Bugün</Link>}
-          </nav>
-          {modules.reminders && <ReminderList tenantId={tenantId} items={reminders} />}
-          <AppointmentManager
+          <AppointmentCalendar
             tenantId={tenantId}
+            view={view}
+            day={day}
+            today={today}
+            rangeFrom={range.from}
+            rangeTo={range.to}
+            items={items}
+            services={services.map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, priceTl: s.priceTl }))}
+            staff={staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
+            products={products}
+            customers={customers.map((c) => ({ phone: c.phone, name: c.name }))}
+            dayHours={profile.dayHours}
+            ownStaffOnly={!scope.all}
             initialPhone={initialPhone}
             initialName={initialName}
-            hours={dayHours}
-            day={day}
-            items={items}
-            services={services.map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin }))}
-            staff={staff.map((s) => ({ id: s.id, name: s.name }))}
           />
+          {modules.reminders && <ReminderList tenantId={tenantId} items={reminders} />}
         </>
       )}
     </PanelShell>

@@ -90,7 +90,7 @@ export function CustomersView({ tenantId, customers, staffNames, isOwner, notes 
               </div>
               <footer style={{ display: "flex", gap: 8 }}>
                 <button type="button" onClick={() => setOpenPhone(c.phone)} style={{ flex: 1, padding: "10px 12px", borderRadius: 12, border: "1px solid var(--line)", background: "transparent", color: "var(--text)", cursor: "pointer", fontWeight: 700 }}>Detayları gör</button>
-                <a href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener noreferrer" aria-label={`${c.name} WhatsApp`} style={{ width: 44, height: 44, borderRadius: 12, background: "#25d366", color: "#fff", display: "grid", placeItems: "center", textDecoration: "none", fontWeight: 800 }}>W</a>
+                <a href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener noreferrer" aria-label={`${c.name} WhatsApp`} style={{ width: 44, height: 44, borderRadius: 12, background: "#25d366", color: "#0B2E13", display: "grid", placeItems: "center", textDecoration: "none", fontWeight: 800 }}>W</a>
               </footer>
             </article>
           ))}

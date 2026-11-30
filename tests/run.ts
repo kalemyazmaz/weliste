@@ -838,11 +838,12 @@ test("modules: defaults apply, owners can switch features, and data is kept when
   await seedBookable("mod-1", 0, true);
   await setSector("mod-1", "sac-makyaj");
   const before = await getModules(db, "mod-1");
-  assert.equal(before.products, false, "ürünler varsayılan kapalı");
+  assert.equal(before.products, true, "ürünler varsayılan açık (randevuya ürün eklenir)");
+  assert.equal(before.payroll, false, "maaş planları varsayılan kapalı");
   assert.equal(before.stats, true);
-  const after = await saveModules(db, "mod-1", { stats: false, products: true, bilinmeyen: true }, "x");
+  const after = await saveModules(db, "mod-1", { stats: false, products: false, bilinmeyen: true }, "x");
   assert.equal(after.stats, false);
-  assert.equal(after.products, true);
+  assert.equal(after.products, false);
   assert.equal((await getModules(db, "mod-1")).stats, false, "değişiklik kalıcı olmalı");
   assert.equal(Object.keys(defaultModules()).includes("bilinmeyen"), false);
 });
@@ -1282,6 +1283,59 @@ test("dashboard: greeting follows Istanbul time; staff see only their own appoin
   assert.equal(staff.money, null, "personel para bilgisini görmez");
   const none = await getDashboard(db, "db-1", { ...base, isOwner: false, scope: { all: false, staffId: null } }, now);
   assert.equal(none.todayCount, 0, "personel kaydı olmayan üye hiçbir randevu görmez");
+});
+
+// ---------- Randevu ekleri: ürün, ödeme, bakiye ----------
+test("appointment extras: products and a payment are saved; completion records only the remaining balance", async () => {
+  const { addProduct, listProducts } = await import("../src/lib/products");
+  const { listAppointmentsRange, addAppointmentPayment, setAppointmentOutcome } = await import("../src/lib/appointments");
+  const { listLedger } = await import("../src/lib/ledger");
+  const { serviceId } = await seedBookable("ax-1", 1, true);
+  await addProduct(db, "ax-1", { name: "Saç maskesi", priceTl: 150 }, "x");
+  const [prod] = await listProducts(db, "ax-1");
+  const a = await createAppointment(db, "ax-1", appt(serviceId, "10:00", { items: [{ productId: prod.id, qty: 2 }], payment: { amountTl: 200, method: "kart" }, note: "Uzun saç", customerEmail: "ayse@ornek.com", saveCustomer: true }), { actor: "x", publicBooking: false });
+  const [row] = await listAppointmentsRange(db, "ax-1", APPT_DATE, "2030-05-15");
+  assert.equal(row.id, a.id);
+  assert.equal(row.serviceTl, 500);
+  assert.equal(row.totalTl, 800, "500 hizmet + 2 × 150 ürün");
+  assert.equal(row.paidTl, 200);
+  assert.equal(row.balanceTl, 600);
+  assert.equal(row.note, "Uzun saç");
+  const profile = await withTenant(db, "ax-1", (tx) => tx.query<{ email: string }>("SELECT email FROM customer_profiles WHERE customer_phone = $1", [row.customerPhone]));
+  assert.equal(profile.rows[0].email, "ayse@ornek.com", "yeni müşteri kartı oluşur");
+  await expectAppError(addAppointmentPayment(db, "ax-1", a.id, { amountTl: 601, method: "nakit" }, "x"), 422, "validation");
+  assert.equal((await addAppointmentPayment(db, "ax-1", a.id, { amountTl: 100, method: "nakit" }, "x")).balance, 500);
+  await setAppointmentOutcome(db, "ax-1", a.id, "tamamlandi", "x");
+  const v = await listLedger(db, "ax-1", { donem: "tumu" });
+  assert.equal(v.summary.income, 800, "ödemeler + kalan bakiye = toplam; çift sayım yok");
+  assert.equal(v.entries.filter((e) => e.category === "Randevu ödemesi").length, 2);
+  await expectAppError(addAppointmentPayment(db, "ax-1", a.id, { amountTl: 10 }, "x"), 404, "not_found");
+});
+
+test("appointment extras: overpayment, unknown products and public bookings with extras are rejected or ignored", async () => {
+  const { listAppointmentsRange } = await import("../src/lib/appointments");
+  const { serviceId } = await seedBookable("ax-2", 1, true);
+  await expectAppError(createAppointment(db, "ax-2", appt(serviceId, "10:00", { payment: { amountTl: 501 } }), { publicBooking: false }), 422, "validation");
+  await expectAppError(createAppointment(db, "ax-2", appt(serviceId, "10:00", { items: [{ productId: "yok", qty: 1 }] }), { publicBooking: false }), 422, "validation");
+  await expectAppError(createAppointment(db, "ax-2", appt(serviceId, "10:00", { payment: { amountTl: 50, method: "kripto" } }), { publicBooking: false }), 422, "validation");
+  await createAppointment(db, "ax-2", appt(serviceId, "11:00", { payment: { amountTl: 300 }, note: "dışarıdan" }), { publicBooking: true });
+  const rows = await listAppointmentsRange(db, "ax-2", APPT_DATE, "2030-05-15");
+  assert.equal(rows.length, 1, "geçersiz istekler randevu bırakmaz");
+  assert.equal(rows[0].paidTl, 0, "herkese açık randevu ödeme yazamaz");
+  assert.equal(rows[0].note, "");
+  await expectAppError(listAppointmentsRange(db, "ax-2", "2030-01-01", "2030-06-01"), 422, "validation");
+});
+
+test("appointment range: staff see only their own appointments; the range is tenant-isolated", async () => {
+  const { listAppointmentsRange } = await import("../src/lib/appointments");
+  const { serviceId, staffIds } = await seedBookable("ax-3", 2, true);
+  await createAppointment(db, "ax-3", appt(serviceId, "10:00", { staffId: staffIds[0] }), { publicBooking: false });
+  await createAppointment(db, "ax-3", appt(serviceId, "10:00", { staffId: staffIds[1] }), { publicBooking: false });
+  assert.equal((await listAppointmentsRange(db, "ax-3", APPT_DATE, "2030-05-15")).length, 2);
+  const mine = await listAppointmentsRange(db, "ax-3", APPT_DATE, "2030-05-15", { all: false, staffId: staffIds[0] });
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].staffName, "Personel 1");
+  assert.equal((await listAppointmentsRange(db, "ax-2", "2030-05-14", "2030-05-15")).every((r) => r.id !== mine[0].id), true);
 });
 
 async function main() {

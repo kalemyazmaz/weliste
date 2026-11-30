@@ -8,7 +8,7 @@ const ALL_SECTORS: SectorKey[] = ["dugun-salonu", "fotografci", "organizasyon", 
 export const MODULES = [
   { key: "stats", label: "İstatistikler", desc: "Randevu, gelmeme oranı ve doluluk raporları.", def: true, sectors: ALL_SECTORS },
   { key: "ledger", label: "Gelir / Gider (kasa)", desc: "Gelir ve gider defteri, tamamlanan randevuların geliri.", def: true, sectors: ALL_SECTORS },
-  { key: "products", label: "Ürünler", desc: "Hizmetle birlikte satılan ürün kataloğu.", def: false, sectors: ALL_SECTORS },
+  { key: "products", label: "Ürünler", desc: "Hizmetle birlikte satılan ürün kataloğu.", def: true, sectors: ALL_SECTORS },
   { key: "payroll", label: "Maaş ve prim planları", desc: "Personel maaşı ve prim ödemelerinin otomatik kasaya yazılması.", def: false, sectors: ALL_SECTORS },
   { key: "notes", label: "Müşteri notları", desc: "Müşteri kartlarında serbest not alanı.", def: true, sectors: ALL_SECTORS },
   { key: "reminders", label: "WhatsApp hatırlatmaları", desc: "Yaklaşan randevular için hatırlatma kuyruğu.", def: true, sectors: ALL_SECTORS },

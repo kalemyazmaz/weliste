@@ -124,7 +124,7 @@ export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, onC
               )}
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <a href={waHref} target="_blank" rel="noopener noreferrer" style={{ padding: "8px 14px", borderRadius: 10, background: "#25d366", color: "#fff", textDecoration: "none", fontWeight: 700 }}>WhatsApp</a>
+                <a href={waHref} target="_blank" rel="noopener noreferrer" style={{ padding: "8px 14px", borderRadius: 10, background: "#25d366", color: "#0B2E13", textDecoration: "none", fontWeight: 700 }}>WhatsApp</a>
                 {!editing && <button type="button" onClick={() => setEditing(true)} style={{ padding: "8px 14px", borderRadius: 10, border: "1px solid var(--line)", background: "transparent", color: "var(--text)", cursor: "pointer" }}>Düzenle</button>}
               </div>
 

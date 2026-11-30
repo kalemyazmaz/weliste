@@ -30,21 +30,26 @@ export async function nextReceiptNo(tx: Queryable, tenantId: string): Promise<st
   return `SS-${String(Number(r.rows[0].n) + 1).padStart(4, "0")}`;
 }
 
-// Tamamlanan randevunun hizmet bedelini gelir olarak kaydeder (en fazla bir kez, fiyat > 0 ise).
+// Tamamlanan randevunun kalan bakiyesini (hizmet + ürünler - alınan ödemeler) gelir olarak kaydeder.
+// En fazla bir kez; bakiye sıfırsa kayıt yazılmaz (ödemeler zaten kasada).
 export async function recordAppointmentIncome(tx: Queryable, tenantId: string, appointmentId: string): Promise<void> {
   const r = await tx.query<Record<string, unknown>>(
-    `SELECT a.service_name, a.staff_id, COALESCE(s.price_tl, 0)::text AS price
+    `SELECT a.service_name, a.staff_id, a.customer_phone,
+            (COALESCE(a.service_price_tl, s.price_tl, 0)
+              + COALESCE((SELECT sum(qty * unit_price_tl) FROM appointment_items i WHERE i.appointment_id = a.id), 0)
+              - COALESCE((SELECT sum(amount_tl) FROM appointment_payments p WHERE p.appointment_id = a.id), 0))::text AS due,
+            EXISTS (SELECT 1 FROM appointment_payments p WHERE p.appointment_id = a.id) AS has_payments
      FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.id = $1`,
     [appointmentId],
   );
   const row = r.rows[0];
-  if (!row || Number(row.price) <= 0) return;
+  if (!row || Number(row.due) <= 0) return;
   const receipt = await nextReceiptNo(tx, tenantId);
   await tx.query(
-    `INSERT INTO ledger_entries (id, tenant_id, kind, category, description, amount_tl, method, staff_id, appointment_id, receipt_no)
-     VALUES ($1, $2, 'gelir', $3, 'Randevu tamamlandı', $4, 'nakit', $5, $6, $7)
+    `INSERT INTO ledger_entries (id, tenant_id, kind, category, description, amount_tl, method, staff_id, appointment_id, customer_phone, receipt_no)
+     VALUES ($1, $2, 'gelir', $3, $4, $5, 'nakit', $6, $7, $8, $9)
      ON CONFLICT (appointment_id) WHERE kind = 'gelir' DO NOTHING`,
-    [randomUUID(), tenantId, String(row.service_name).slice(0, 80), row.price, row.staff_id ?? null, appointmentId, receipt],
+    [randomUUID(), tenantId, String(row.service_name).slice(0, 80), row.has_payments ? "Randevu tamamlandı (kalan bakiye)" : "Randevu tamamlandı", row.due, row.staff_id ?? null, appointmentId, row.customer_phone ?? null, receipt],
   );
 }
 

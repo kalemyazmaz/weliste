@@ -40,7 +40,7 @@ export function ReminderList({ tenantId, items }: { tenantId: string; items: Ite
                 <span style={{ color: "var(--muted)", fontSize: ".9rem" }}>{TIME_FMT.format(new Date(r.startsAt))} · {r.to}</span>
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                <a href={r.link} target="_blank" rel="noopener noreferrer" style={{ padding: "8px 12px", borderRadius: 10, background: "#25d366", color: "#fff", textDecoration: "none" }}>
+                <a href={r.link} target="_blank" rel="noopener noreferrer" style={{ padding: "8px 12px", borderRadius: 10, background: "#25d366", color: "#0B2E13", textDecoration: "none" }}>
                   WhatsApp&apos;ta aç
                 </a>
                 <button type="button" disabled={busy} onClick={() => mark(r.id, "sent")} style={{ padding: "8px 12px", borderRadius: 10, border: 0, background: "var(--plum-700, var(--plum-700))", color: "#fff", cursor: "pointer" }}>

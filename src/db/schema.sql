@@ -630,3 +630,42 @@ DO $$ BEGIN
     GRANT SELECT, INSERT, UPDATE, DELETE ON packages, module_flags, site_settings TO organiza_app;
   END IF;
 END $$;
+
+-- Randevu ekleri: hizmetle birlikte satılan ürünler, randevu notu ve alınan ödemeler.
+-- Hizmet bedeli randevu anında kaydedilir; kalan bakiye = hizmet + ürünler - ödemeler.
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS service_price_tl numeric(12,2) CHECK (service_price_tl IS NULL OR service_price_tl >= 0);
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 500);
+CREATE TABLE IF NOT EXISTS appointment_items (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  appointment_id text NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  product_id text REFERENCES products(id) ON DELETE SET NULL,
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120),
+  qty integer NOT NULL CHECK (qty BETWEEN 1 AND 99),
+  unit_price_tl numeric(12,2) NOT NULL CHECK (unit_price_tl >= 0),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS appointment_items_appt ON appointment_items (appointment_id);
+ALTER TABLE appointment_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE appointment_items FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON appointment_items;
+CREATE POLICY tenant_isolation ON appointment_items USING (tenant_id = current_setting('app.tenant_id', true)) WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+CREATE TABLE IF NOT EXISTS appointment_payments (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  appointment_id text NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  amount_tl numeric(12,2) NOT NULL CHECK (amount_tl > 0),
+  method text NOT NULL CHECK (method IN ('nakit', 'kart', 'havale')),
+  ledger_entry_id text REFERENCES ledger_entries(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS appointment_payments_appt ON appointment_payments (appointment_id);
+ALTER TABLE appointment_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE appointment_payments FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON appointment_payments;
+CREATE POLICY tenant_isolation ON appointment_payments USING (tenant_id = current_setting('app.tenant_id', true)) WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON appointment_items, appointment_payments TO organiza_app;
+  END IF;
+END $$;
