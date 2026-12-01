@@ -18,9 +18,7 @@ export default async function DeliveryPublicPage({ params }: { params: Promise<{
   }
   return (
     <main style={{ minHeight: "100vh", background: "var(--bg)" }}>
-      <header style={{ padding: "14px 16px", borderBottom: "1px solid var(--line)", background: "var(--surface)" }}>
-        <strong>Weliste</strong> <span style={{ color: "var(--muted)", fontSize: ".9rem" }}>· Fotoğraf seçimi</span>
-      </header>
+      <header className="pv-top"><strong>Weliste</strong><span>Fotoğraf seçimi</span></header>
       <DeliveryClient tenantId={tenantId} token={token} data={data} />
     </main>
   );

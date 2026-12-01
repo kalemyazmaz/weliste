@@ -42,43 +42,60 @@ export function DeliveryClient({ tenantId, token, data }: Props) {
     else setErr("Seçim gönderilemedi. Lütfen seçiminizi kontrol edin.");
   }
 
-  const banner = data.expired ? "Bu linkin süresi doldu." : data.closed ? "Bu seçim artık kapalı." : done ? "Seçiminiz alındı. Teşekkür ederiz." : null;
+  const banner = data.expired ? "Bu linkin süresi doldu." : data.closed ? "Bu seçim artık kapalı." : done ? "Seçiminiz alındı. Teşekkür ederiz; stüdyo albüm çalışmasına başlayacak." : null;
+  const [only, setOnly] = useState(false);
+  const pct = Math.min(100, Math.round((selected.length / data.photoLimit) * 100));
+  const list = only ? data.photos.filter((p) => selected.includes(p.id)) : data.photos;
+  const until = new Date(data.expiresAt).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "Europe/Istanbul" });
 
   return (
-    <div style={{ maxWidth: 1040, margin: "0 auto", padding: "20px 16px 120px", display: "grid", gap: 16 }}>
-      <div style={{ display: "grid", gap: 4 }}>
-        <h1 style={{ margin: 0, fontSize: "clamp(1.4rem, 3vw, 1.9rem)" }}>{data.title}</h1>
-        {data.clientName && <span style={{ color: "var(--muted)" }}>{data.clientName}</span>}
-        <span style={{ color: "var(--muted)", fontSize: ".92rem" }}>Beğendiğiniz en fazla {data.photoLimit} fotoğrafı seçin. Fotoğrafa dokunarak seçebilirsiniz.</span>
-      </div>
+    <div className="pv">
+      <header className="pv-head">
+        <div>
+          <p className="pv-eyebrow">Galeri ve albüm seçimi{data.clientName ? ` · ${data.clientName}` : ""}</p>
+          <h1>{data.title}</h1>
+          <p className="pv-desc">Albümünüz için en sevdiğiniz {data.photoLimit} kareyi seçin. Kartın köşesindeki düğmeye dokunarak seçebilir, tekrar dokunarak kaldırabilirsiniz.{!locked && ` Son gün: ${until}.`}</p>
+        </div>
+        <div className="pv-progress">
+          <span><b>{selected.length}</b> / {data.photoLimit} kare seçildi</span>
+          <span className="pv-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
+          <div className="pv-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={!only} onClick={() => setOnly(false)}>Tümü ({data.photos.length})</button>
+            <button type="button" role="tab" aria-selected={only} onClick={() => setOnly(true)}>Seçtiklerim ({selected.length})</button>
+          </div>
+        </div>
+      </header>
 
-      {banner && <p role="status" style={{ margin: 0, padding: 14, borderRadius: 14, background: "var(--subtle)", border: "1px solid var(--line)" }}>{banner}</p>}
-      {err && <p role="alert" style={{ margin: 0, color: "#b42318" }}>{err}</p>}
+      {banner && <p role="status" className="pv-banner">{banner}</p>}
+      {err && <p role="alert" className="pv-err">{err}</p>}
 
-      {data.photos.length === 0 ? (
-        <p style={{ margin: 0, color: "var(--muted)" }}>Henüz fotoğraf eklenmemiş.</p>
+      {list.length === 0 ? (
+        <p className="pv-empty">{only ? "Henüz seçim yapmadınız." : "Henüz fotoğraf eklenmemiş."}</p>
       ) : (
-        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
-          {data.photos.map((p, i) => {
+        <div className="pv-grid">
+          {list.map((p) => {
             const on = selected.includes(p.id);
+            const n = data.photos.indexOf(p) + 1;
             return (
-              <button key={p.id} type="button" onClick={() => toggle(p.id)} disabled={locked} aria-pressed={on} aria-label={`Fotoğraf ${i + 1}${on ? ", seçili" : ""}`}
-                style={{ position: "relative", padding: 0, aspectRatio: "1 / 1", borderRadius: 14, overflow: "hidden", border: on ? "4px solid var(--accent)" : "1px solid var(--line)", cursor: locked ? "default" : "pointer", background: "var(--subtle)" }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.data} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", opacity: on ? 1 : 0.92 }} />
-                <span style={{ position: "absolute", top: 8, right: 8, width: 26, height: 26, borderRadius: 999, display: "grid", placeItems: "center", fontWeight: 800, background: on ? "var(--accent)" : "rgba(0,0,0,.45)", color: on ? "var(--text)" : "#fff" }}>{on ? "✓" : ""}</span>
-              </button>
+              <figure key={p.id} className={`pv-card${on ? " is-on" : ""}`}>
+                <button type="button" className="pv-img" onClick={() => toggle(p.id)} disabled={locked} aria-pressed={on} aria-label={`Fotoğraf ${n}${on ? ", seçili" : ""}`}>
+                  <img src={p.data} alt="" loading="lazy" /> {/* eslint-disable-line @next/next/no-img-element */}
+                  <span className="pv-check" aria-hidden="true">{on ? "✓" : "+"}</span>
+                </button>
+                <figcaption>
+                  <span>#{String(n).padStart(3, "0")}</span>
+                  {on ? <b className="pv-in">Albümde</b> : <small>{locked ? "Seçilmedi" : "Albüme eklemek için dokunun"}</small>}
+                </figcaption>
+              </figure>
             );
           })}
         </div>
       )}
 
       {!locked && !done && (
-        <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, padding: "12px 16px calc(12px + env(safe-area-inset-bottom))", background: "var(--surface)", borderTop: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-          <strong>{selected.length} / {data.photoLimit} seçildi</strong>
-          <button type="button" onClick={submit} disabled={busy || selected.length === 0} style={{ padding: "12px 18px", borderRadius: 12, border: 0, background: "var(--plum-700)", color: "#fff", fontWeight: 700, cursor: "pointer", opacity: selected.length === 0 ? 0.5 : 1 }}>
-            {busy ? "Gönderiliyor…" : "Seçimi gönder"}
-          </button>
+        <div className="pv-bar-fixed">
+          <span><strong>{selected.length} / {data.photoLimit}</strong> kare seçildi{selected.length === data.photoLimit ? " · seçim tamam" : ""}</span>
+          <button type="button" onClick={submit} disabled={busy || selected.length === 0}>{busy ? "Gönderiliyor…" : "Seçimi gönder"}</button>
         </div>
       )}
     </div>
