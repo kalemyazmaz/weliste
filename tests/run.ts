@@ -1794,6 +1794,99 @@ test("albums: create, upload via signed local storage, layout, prepress DPI, cli
   assert.equal((await al.listAlbums(db, "al-1")).length, 0);
 });
 
+test("albums: collage geometry, crop DPI, settings cleanup, customer link and delivery import", async () => {
+  const { mkdtemp } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  process.env.LOCAL_STORAGE_DIR = await mkdtemp(`${tmpdir()}/weliste-album2-`);
+  const al = await import("../src/lib/albums");
+  const cat = await import("../src/lib/album-catalog");
+  const dl = await import("../src/lib/delivery");
+  const { imageSize } = await import("../src/lib/image-size");
+  // Geometri: 60×30 cm açılımda 10 mm boşluklu ikili → dış kenar 10, orta 5+5
+  const r = cat.spreadRects("30x60", { layout: "ikili", photos: [null, null], gap: 10 });
+  assert.deepEqual(r.map((x) => [x.x, x.y, x.w, x.h]), [[10, 10, 285, 280], [305, 10, 285, 280]]);
+  // Yakınlaştırma DPI'ı düşürür; 90° döndürme en-boyu değiştirir
+  assert.equal(cat.photoDpi(600, 300, { width: 6000, height: 4000 }), 254);
+  assert.equal(cat.photoDpi(600, 300, { width: 6000, height: 4000 }, { z: 2, x: 0, y: 0, rot: 0 }), 127);
+  const rot = cat.placeImage(100, 100, 200, 100, { z: 1, x: 0, y: 0, rot: 90 });
+  assert.equal(rot.swap, true);
+  assert.deepEqual([rot.width, rot.height], [100, 200]);
+  const pan = cat.placeImage(100, 100, 200, 100, { z: 1, x: 1, y: 0, rot: 0 });
+  assert.equal(pan.left, 0, "x=1 sol kenarı gösterir");
+  // Temizleme: aralık dışı değerler sınırlanır, bilinmeyen zemin atılır, serbest çerçeve sayısı şablonla eşleşmeli
+  const clean = cat.cleanSpreads([
+    { layout: "daginik", photos: ["a", "yok", null], crops: [{ z: 9, x: 5, y: -0.5, rot: 45 }, { z: 2 }, null], gap: 99, radius: 12, bg: "#ff00ff", border: 4, frames: [{ x: 0.1, y: 0.1, w: 0.3, h: 0.4, r: 80 }, { x: 0.5, y: 0.1, w: 0.3, h: 0.4 }, { x: 0.2, y: 0.5, w: 0.3, h: 0.4, r: -3 }] },
+    { layout: "dortlu", photos: [], frames: [{ x: 0, y: 0, w: 1, h: 1 }], border: 5, bg: "#1f2a3a" },
+  ], new Set(["a"]))!;
+  assert.deepEqual(clean[0].photos, ["a", null, null]);
+  assert.deepEqual(clean[0].crops, [{ z: 4, x: 1, y: -0.5, rot: 0 }, null, null]);
+  assert.equal(clean[0].gap, 30);
+  assert.equal(clean[0].radius, 12);
+  assert.equal(clean[0].bg, undefined);
+  assert.equal(clean[0].border, 4);
+  assert.equal(clean[0].frames![0].r, 45);
+  assert.equal(clean[1].frames, undefined, "ızgarada çerçeve tutulmaz");
+  assert.equal(clean[1].border, undefined);
+  assert.equal(clean[1].bg, "#1f2a3a");
+  assert.equal(cat.cleanSpreads([{ layout: "daginik", photos: [], frames: [{ x: 0, y: 0, w: 1, h: 1 }] }], new Set())![0].frames, undefined, "eksik çerçeve listesi şablona döner");
+  assert.equal(cat.cleanSpreads([{ layout: "toString", photos: [] }], new Set()), null);
+  // Görüntü boyutu başlıktan
+  const jpeg = (w: number, h: number) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, h >> 8, h & 255, w >> 8, w & 255, 3, ...Array(20).fill(0)]);
+  assert.deepEqual(imageSize(jpeg(1400, 933)), { width: 1400, height: 933 });
+  const png = new Uint8Array(32); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 3, 0x20, 0, 0, 2, 0x58]);
+  assert.deepEqual(imageSize(png), { width: 800, height: 600 });
+  assert.equal(imageSize(new Uint8Array([1, 2, 3])), null);
+
+  await seedBookable("ak-1", 0, true);
+  await setSector("ak-1", "fotografci");
+  await db.transaction((tx) => tx.query("UPDATE tenants SET plan = 'starter' WHERE id = 'ak-1'"));
+  await expectAppError(al.createAlbum(db, "ak-1", { title: "Albüm", size: "30x60", clientPhone: "123" }, "x"), 422, "validation");
+  const id = await al.createAlbum(db, "ak-1", { title: "Zeynep albümü", clientName: "Zeynep", clientPhone: "0532 111 22 33", size: "30x60", spreads: 2 }, "x");
+  let album = await al.getAlbum(db, "ak-1", id);
+  assert.equal(album.clientPhone, "905321112233");
+  await al.updateAlbum(db, "ak-1", id, { clientPhone: "" }, "x");
+  assert.equal((await al.getAlbum(db, "ak-1", id)).clientPhone, "");
+
+  // Teslim galerisi: müşteri iki fotoğraf seçer, biri favori; seçilenler albüme aktarılır, ikinci aktarım tekrar etmez
+  const data = `data:image/jpeg;base64,${Buffer.from(jpeg(1400, 933)).toString("base64")}`;
+  const ses = await dl.createDeliverySession(db, "ak-1", { title: "Düğün seçimi", clientName: "Zeynep", photoLimit: 5 }, "x");
+  const p1 = await dl.addDeliveryPhoto(db, "ak-1", ses.id, { image: data }, "x");
+  const p2 = await dl.addDeliveryPhoto(db, "ak-1", ses.id, { image: data }, "x");
+  await dl.addDeliveryPhoto(db, "ak-1", ses.id, { image: data }, "x");
+  await dl.submitDeliverySelection(db, "ak-1", ses.token, { photoIds: [p1, p2], favorites: [p2] });
+  const opts = await al.deliveryOptions(db, "ak-1", id);
+  assert.equal(opts!.length, 1);
+  assert.equal(opts![0].selectedCount, 2);
+  assert.deepEqual(await al.importFromDelivery(db, "ak-1", id, { sessionId: ses.id, which: "favori" }, "x"), { imported: 1, skipped: 0 });
+  assert.deepEqual(await al.importFromDelivery(db, "ak-1", id, { sessionId: ses.id }, "x"), { imported: 1, skipped: 1 });
+  assert.equal((await al.deliveryOptions(db, "ak-1", id))![0].imported, 2);
+  await expectAppError(al.importFromDelivery(db, "ak-1", id, { sessionId: "yok" }, "x"), 404, "not_found");
+  album = await al.getAlbum(db, "ak-1", id);
+  assert.equal(album.assets.length, 2);
+  assert.deepEqual([album.assets[0].width, album.assets[0].height], [1400, 933]);
+  assert.match(album.assets[0].source ?? "", /^delivery:/);
+  assert.match(album.assets[0].filename, /^Düğün seçimi-00\d\.jpg$/);
+  // Kolaj ayarları kaydedilir; yakınlaştırılmış kutu DPI kontrolüne yansır; dosya silinince kırpma da temizlenir
+  const [a1, a2] = album.assets.map((a) => a.id);
+  await al.updateAlbum(db, "ak-1", id, { spreads: [{ layout: "ikili", photos: [a1, a2], crops: [{ z: 2, x: 0, y: 0, rot: 0 }, null], gap: 8, radius: 6, bg: "#f4efe6" }, { layout: "ciftegik", photos: [a2, null], border: 5 }] }, "x");
+  album = await al.getAlbum(db, "ak-1", id);
+  assert.equal(album.spreads[0].gap, 8);
+  assert.equal(album.spreads[1].border, 5);
+  const pp = al.prepress(album);
+  const z = pp.issues.find((x) => x.spread === 1 && x.slot === 1)!;
+  const n = pp.issues.find((x) => x.spread === 1 && x.slot === 2)!;
+  assert.ok(z.dpi! < n.dpi!, "yakınlaştırma DPI'ı düşürür");
+  await al.updateAlbum(db, "ak-1", id, { status: "musteride" }, "x");
+  const pub = await al.getPublicAlbum(db, "ak-1", album.shareToken);
+  assert.equal(pub.spreads[0].gap, 8);
+  assert.equal(pub.photos[a1].width, 1400);
+  await al.deleteAsset(db, "ak-1", id, a1, "x");
+  album = await al.getAlbum(db, "ak-1", id);
+  assert.deepEqual(album.spreads[0].photos, [null, a2]);
+  assert.equal(album.spreads[0].crops?.[0] ?? null, null);
+  await al.deleteAlbum(db, "ak-1", id, "x");
+});
+
 test("tiff: uncompressed RGB with DPI tags; RGBA bands are written row by row", async () => {
   const { createTiff, tiffSize } = await import("../src/lib/tiff");
   const t = createTiff(3, 2, 300);

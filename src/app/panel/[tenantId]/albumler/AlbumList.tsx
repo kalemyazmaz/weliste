@@ -4,16 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { AlbumSummary } from "@/lib/albums";
+import { CustomerPicker, type CustomerOption } from "@/components/customer-picker";
 import { SIZES, SIZE_KEYS, STATUS_LABEL, type AlbumSize } from "@/lib/album-catalog";
 
 const DATE = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", year: "numeric" });
 
 // Albüm listesi: durum göstergeleri, albüm kartları ve yeni albüm formu.
-export function AlbumList({ tenantId, initial, storageReady }: { tenantId: string; initial: AlbumSummary[]; storageReady: boolean }) {
+export function AlbumList({ tenantId, initial, storageReady, customers }: { tenantId: string; initial: AlbumSummary[]; storageReady: boolean; customers: CustomerOption[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(initial.length === 0);
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
+  const [clientPhone, setClientPhone] = useState("");
   const [size, setSize] = useState<AlbumSize>("30x60");
   const [spreads, setSpreads] = useState("10");
   const [busy, setBusy] = useState(false);
@@ -23,7 +25,7 @@ export function AlbumList({ tenantId, initial, storageReady }: { tenantId: strin
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setError(null);
-    const res = await fetch(`/api/tenants/${tenantId}/albums`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, clientName, size, spreads: Number(spreads) }) });
+    const res = await fetch(`/api/tenants/${tenantId}/albums`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, clientName, clientPhone, size, spreads: Number(spreads) }) });
     setBusy(false);
     if (!res.ok) { setError("Albüm oluşturulamadı. Başlığı ve açılım sayısını kontrol edin."); return; }
     const { id } = await res.json();
@@ -53,7 +55,10 @@ export function AlbumList({ tenantId, initial, storageReady }: { tenantId: strin
       {open && (
         <form className="al-new" onSubmit={create}>
           <label>Albüm adı<input required minLength={2} maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Örn. Ayşe & Mehmet düğün albümü" /></label>
-          <label>Müşteri<input maxLength={120} value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Ad soyad" /></label>
+          <CustomerPicker customers={customers} name={clientName} phone={clientPhone} onChange={(v) => {
+            if (v.phone && !title.trim()) setTitle(`${v.name} albümü`);
+            setClientName(v.name); setClientPhone(v.phone);
+          }} />
           <label>Ölçü<select value={size} onChange={(e) => setSize(e.target.value as AlbumSize)}>{SIZE_KEYS.map((k) => <option key={k} value={k}>{SIZES[k].label}</option>)}</select></label>
           <label>Açılım sayısı<input type="number" min={1} max={60} value={spreads} onChange={(e) => setSpreads(e.target.value)} /></label>
           <button className="btn btn--primary" disabled={busy}>{busy ? "Oluşturuluyor…" : "Albümü oluştur"}</button>

@@ -1,11 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Db, withTenant } from "./db";
 import { AppError } from "./errors";
-import { audit, getTenant } from "./service";
+import { audit, getTenant, normalizePhone } from "./service";
 import { getModules } from "./modules";
 import { moduleAppliesTo } from "./module-catalog";
-import { cleanSpreads, DEFAULT_BINDING, LAYOUTS, MATERIALS, COLORS, SIZE_KEYS, SIZES, slotDpi, type AlbumSize, type Binding, type Spread } from "./album-catalog";
-import { deleteObject, headObject, readUrl, safeKey, storageDriver, uploadUrl } from "./storage";
+import { borderOf, cleanSpreads, DEFAULT_BINDING, innerSize, LAYOUTS, MATERIALS, COLORS, photoDpi, SIZE_KEYS, SIZES, spreadRects, type AlbumSize, type Binding, type Spread } from "./album-catalog";
+import { imageSize } from "./image-size";
+import { listDeliverySessions } from "./delivery";
+import { deleteObject, headObject, putObject, readUrl, safeKey, storageDriver, uploadUrl } from "./storage";
 
 // Albüm tasarımı: albüm kaydı, yüksek çözünürlüklü dosyalar (R2), açılımlar, cilt, durum ve müşteri onayı.
 
@@ -14,8 +16,8 @@ export const MAX_THUMB_BYTES = 2 * 1024 * 1024;
 const MAX_ASSETS = 400;
 const MIMES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/tiff": "tif" };
 
-export interface AlbumSummary { id: string; title: string; clientName: string; size: AlbumSize; status: string; spreadCount: number; assetCount: number; shareToken: string; updatedAt: string }
-export interface AlbumAsset { id: string; filename: string; width: number; height: number; bytes: number; thumbUrl: string; fullUrl: string }
+export interface AlbumSummary { id: string; title: string; clientName: string; clientPhone: string; size: AlbumSize; status: string; spreadCount: number; assetCount: number; shareToken: string; updatedAt: string }
+export interface AlbumAsset { id: string; filename: string; width: number; height: number; bytes: number; thumbUrl: string; fullUrl: string; source: string | null }
 export interface AlbumDetail extends AlbumSummary { binding: Binding; spreads: Spread[]; clientNote: string; assets: AlbumAsset[] }
 
 export async function requireAlbumsModule(db: Db, tenantId: string): Promise<void> {
@@ -25,7 +27,7 @@ export async function requireAlbumsModule(db: Db, tenantId: string): Promise<voi
 }
 
 const toSummary = (x: Record<string, unknown>): AlbumSummary => ({
-  id: String(x.id), title: String(x.title), clientName: String(x.client_name), size: x.size as AlbumSize, status: String(x.status),
+  id: String(x.id), title: String(x.title), clientName: String(x.client_name), clientPhone: String(x.client_phone ?? ""), size: x.size as AlbumSize, status: String(x.status),
   spreadCount: Array.isArray(x.spreads) ? x.spreads.length : 0, assetCount: Number(x.asset_count ?? 0), shareToken: String(x.share_token),
   updatedAt: new Date(x.updated_at as string).toISOString(),
 });
@@ -55,19 +57,21 @@ export async function createAlbum(db: Db, tenantId: string, raw: unknown, actor?
   const b = (raw ?? {}) as Record<string, unknown>;
   const title = typeof b.title === "string" ? b.title.trim() : "";
   const clientName = typeof b.clientName === "string" ? b.clientName.trim().slice(0, 120) : "";
+  const clientPhone = b.clientPhone ? normalizePhone(b.clientPhone) : "";
   const size = (SIZE_KEYS as string[]).includes(String(b.size)) ? (b.size as AlbumSize) : null;
   const pages = b.spreads === undefined ? 10 : Number(b.spreads);
   const bad: string[] = [];
   if (title.length < 2 || title.length > 120) bad.push("title");
   if (!size) bad.push("size");
   if (!Number.isInteger(pages) || pages < 1 || pages > 60) bad.push("spreads");
+  if (clientPhone === null) bad.push("clientPhone");
   if (bad.length) throw new AppError(422, "validation", bad);
   const id = randomUUID();
   const spreads: Spread[] = Array.from({ length: pages }, (_, i) => ({ layout: i === 0 ? "tam" : "ikili", photos: Array(LAYOUTS[i === 0 ? "tam" : "ikili"].slots.length).fill(null) }));
   await withTenant(db, tenantId, async (tx) => {
     await tx.query(
-      "INSERT INTO albums (id, tenant_id, title, client_name, size, binding, spreads, share_token) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)",
-      [id, tenantId, title, clientName, size, JSON.stringify(DEFAULT_BINDING), JSON.stringify(spreads), randomBytes(24).toString("base64url")],
+      "INSERT INTO albums (id, tenant_id, title, client_name, client_phone, size, binding, spreads, share_token) VALUES ($1, $2, $3, $4, $9, $5, $6::jsonb, $7::jsonb, $8)",
+      [id, tenantId, title, clientName, size, JSON.stringify(DEFAULT_BINDING), JSON.stringify(spreads), randomBytes(24).toString("base64url"), clientPhone ?? ""],
     );
     await audit(tx, tenantId, actor, "album.create", id, { size });
   });
@@ -79,6 +83,7 @@ async function assetsFor(rows: Array<Record<string, unknown>>): Promise<AlbumAss
     id: String(x.id), filename: String(x.filename), width: Number(x.width), height: Number(x.height), bytes: Number(x.bytes),
     thumbUrl: await readUrl(String(x.thumb_key ?? x.storage_key)),
     fullUrl: await readUrl(String(x.storage_key), String(x.filename)),
+    source: x.source_ref ? String(x.source_ref) : null,
   })));
 }
 
@@ -110,6 +115,11 @@ export async function updateAlbum(db: Db, tenantId: string, id: string, raw: unk
     const set = (col: string, v: unknown, cast = "") => { vals.push(v); sets.push(`${col} = $${vals.length}${cast}`); };
     if (b.title !== undefined) { const t = String(b.title).trim(); if (t.length < 2 || t.length > 120) throw new AppError(422, "validation", ["title"]); set("title", t); }
     if (b.clientName !== undefined) set("client_name", String(b.clientName).trim().slice(0, 120));
+    if (b.clientPhone !== undefined) {
+      const ph = b.clientPhone ? normalizePhone(b.clientPhone) : "";
+      if (ph === null) throw new AppError(422, "validation", ["clientPhone"]);
+      set("client_phone", ph);
+    }
     if (b.size !== undefined) { if (!(SIZE_KEYS as string[]).includes(String(b.size))) throw new AppError(422, "validation", ["size"]); set("size", b.size); }
     if (b.binding !== undefined) set("binding", JSON.stringify(parseBinding(b.binding)), "::jsonb");
     if (b.spreads !== undefined) {
@@ -205,7 +215,7 @@ export async function deleteAsset(db: Db, tenantId: string, albumId: string, ass
     if (!r.rows.length) throw new AppError(404, "not_found");
     // Açılımlardaki referansları temizle.
     const a = await tx.query<{ spreads: Spread[] }>("SELECT spreads FROM albums WHERE id = $1", [albumId]);
-    const spreads = (a.rows[0]?.spreads ?? []).map((s) => ({ ...s, photos: s.photos.map((p) => (p === assetId ? null : p)) }));
+    const spreads = (a.rows[0]?.spreads ?? []).map((s) => ({ ...s, photos: s.photos.map((p) => (p === assetId ? null : p)), ...(s.crops ? { crops: s.crops.map((c, i) => (s.photos[i] === assetId ? null : c)) } : {}) }));
     await tx.query("UPDATE albums SET spreads = $2::jsonb, updated_at = now() WHERE id = $1", [albumId, JSON.stringify(spreads)]);
     await audit(tx, tenantId, actor, "album.asset_delete", albumId, {});
     return [r.rows[0].storage_key, r.rows[0].thumb_key].filter(Boolean) as string[];
@@ -218,13 +228,14 @@ export function prepress(album: Pick<AlbumDetail, "size" | "spreads" | "assets">
   const byId = new Map(album.assets.map((a) => [a.id, a]));
   const issues: Array<{ spread: number; slot: number; kind: "bos" | "dusuk" | "orta"; dpi?: number; filename?: string }> = [];
   album.spreads.forEach((s, si) => {
-    const slots = LAYOUTS[s.layout]?.slots ?? [];
-    slots.forEach((slot, i) => {
+    const border = borderOf(s);
+    spreadRects(album.size, s).forEach((rect, i) => {
       const id = s.photos[i];
       if (!id) { issues.push({ spread: si + 1, slot: i + 1, kind: "bos" }); return; }
       const a = byId.get(id);
       if (!a) return;
-      const dpi = slotDpi(album.size, slot, a);
+      const inner = innerSize(rect, border);
+      const dpi = photoDpi(inner.w, inner.h, a, s.crops?.[i] ?? undefined);
       if (dpi < 150) issues.push({ spread: si + 1, slot: i + 1, kind: "dusuk", dpi, filename: a.filename });
       else if (dpi < 250) issues.push({ spread: si + 1, slot: i + 1, kind: "orta", dpi, filename: a.filename });
     });
@@ -243,11 +254,13 @@ export async function getPublicAlbum(db: Db, tenantId: string, token: string) {
     const s = await tx.query<Record<string, unknown>>("SELECT * FROM album_assets WHERE album_id = $1", [a.rows[0].id]);
     return { row: a.rows[0], assets: s.rows };
   });
-  const urls = new Map(await Promise.all(assets.map(async (x) => [String(x.id), await readUrl(String(x.thumb_key ?? x.storage_key))] as const)));
+  const urls = new Map(await Promise.all(assets.map(async (x) => [String(x.id), { src: await readUrl(String(x.thumb_key ?? x.storage_key)), width: Number(x.width), height: Number(x.height) }] as const)));
   return {
     firm: tenant.name, title: String(row.title), clientName: String(row.client_name), size: row.size as AlbumSize, status: String(row.status),
     binding: { ...DEFAULT_BINDING, ...(row.binding as Binding) },
-    spreads: (row.spreads as Spread[]).map((s) => ({ layout: s.layout, photos: s.photos.map((p) => (p ? urls.get(p) ?? null : null)) })),
+    // Fotoğraf kimlikleri yerine kısa süreli adres + piksel boyutu; kolaj ayarları olduğu gibi.
+    spreads: (row.spreads as Spread[]).map((s) => ({ ...s, photos: s.photos.map((p) => (p && urls.has(p) ? p : null)) })),
+    photos: Object.fromEntries(urls),
     spreadW: SIZES[row.size as AlbumSize].spreadW, spreadH: SIZES[row.size as AlbumSize].spreadH,
   };
 }
@@ -265,4 +278,79 @@ export async function clientDecision(db: Db, tenantId: string, token: string, ra
     await audit(tx, tenantId, undefined, `album.client_${decision}`, String((r.rows[0] as { id: string }).id), {});
   });
   return decision;
+}
+
+// ---------- Teslim galerisinden aktarma ----------
+// Müşterinin teslim bağlantısında seçtiği (ya da favorilediği) fotoğraflar albüm dosyalarına kopyalanır.
+// Aynı fotoğraf ikinci kez aktarılmaz. Teslim galerisi önizleme boyutunda tuttuğu için DPI uyarısı çıkabilir.
+export interface DeliveryOption { id: string; title: string; clientName: string; submittedAt: string | null; photoCount: number; selectedCount: number; favoriteCount: number; imported: number }
+export type ImportWhich = "secilen" | "favori" | "hepsi";
+
+export async function deliveryOptions(db: Db, tenantId: string, albumId: string): Promise<DeliveryOption[] | null> {
+  await requireAlbumsModule(db, tenantId);
+  let sessions;
+  try { sessions = await listDeliverySessions(db, tenantId); } catch (err) { if (err instanceof AppError && err.status === 404) return null; throw err; }
+  const imported = await withTenant(db, tenantId, async (tx) => {
+    const a = await tx.query("SELECT 1 FROM albums WHERE id = $1", [albumId]);
+    if (!a.rows.length) throw new AppError(404, "not_found");
+    const r = await tx.query<{ session_id: string; n: number }>(
+      `SELECT p.session_id, count(*)::int AS n FROM album_assets s JOIN delivery_photos p ON s.source_ref = 'delivery:' || p.id
+       WHERE s.album_id = $1 GROUP BY p.session_id`, [albumId]);
+    return new Map(r.rows.map((x) => [x.session_id, Number(x.n)]));
+  });
+  return sessions.map((s) => ({ id: s.id, title: s.title, clientName: s.clientName, submittedAt: s.submittedAt, photoCount: s.photoCount, selectedCount: s.selectedCount, favoriteCount: s.favoriteCount, imported: imported.get(s.id) ?? 0 }));
+}
+
+const DATA_URL = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
+
+export async function importFromDelivery(db: Db, tenantId: string, albumId: string, raw: unknown, actor?: string): Promise<{ imported: number; skipped: number }> {
+  await requireAlbumsModule(db, tenantId);
+  if (storageDriver() === "none") throw new AppError(503, "storage_not_configured");
+  const b = (raw ?? {}) as Record<string, unknown>;
+  const sessionId = typeof b.sessionId === "string" ? b.sessionId : "";
+  const which: ImportWhich = b.which === "favori" || b.which === "hepsi" ? b.which : "secilen";
+  if (!sessionId) throw new AppError(422, "validation", ["sessionId"]);
+  if ((await deliveryOptions(db, tenantId, albumId)) === null) throw new AppError(404, "not_found");
+  const { rows, title, existing, count } = await withTenant(db, tenantId, async (tx) => {
+    const s = await tx.query<{ title: string }>("SELECT title FROM delivery_sessions WHERE id = $1", [sessionId]);
+    if (!s.rows.length) throw new AppError(404, "not_found");
+    const cond = which === "secilen" ? "AND selected" : which === "favori" ? "AND favorite" : "";
+    const p = await tx.query<{ id: string; data: string }>(`SELECT id, data FROM delivery_photos WHERE session_id = $1 ${cond} ORDER BY created_at`, [sessionId]);
+    const e = await tx.query<{ source_ref: string }>("SELECT source_ref FROM album_assets WHERE album_id = $1 AND source_ref IS NOT NULL", [albumId]);
+    const n = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM album_assets WHERE album_id = $1", [albumId]);
+    return { rows: p.rows, title: s.rows[0].title, existing: new Set(e.rows.map((x) => x.source_ref)), count: Number(n.rows[0].n) };
+  });
+  const todo = rows.filter((r) => !existing.has(`delivery:${r.id}`)).slice(0, Math.max(0, MAX_ASSETS - count));
+  const base = title.replace(/[\r\n\\/]/g, "_").slice(0, 120) || "teslim";
+  // Dosyaları depoya yaz (4 eşzamanlı), sonra kayıtları teslim sırasıyla tek işlemde ekle.
+  const ready: Array<{ id: string; key: string; mime: string; bytes: number; width: number; height: number; ref: string; filename: string; order: number }> = [];
+  const queue = todo.map((r, i) => ({ r, i }));
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+    for (let q = queue.shift(); q; q = queue.shift()) {
+      const m = DATA_URL.exec(q.r.data);
+      if (!m) continue;
+      const buf = new Uint8Array(Buffer.from(m[2], "base64"));
+      const dim = imageSize(buf);
+      if (!dim) continue;
+      const id = randomUUID();
+      const key = `t/${tenantId}/album/${albumId}/${id}.${MIMES[m[1]]}`;
+      try { await putObject(key, buf, m[1]); } catch { continue; }
+      ready.push({ id, key, mime: m[1], bytes: buf.length, ...dim, ref: `delivery:${q.r.id}`, filename: `${base}-${String(q.i + 1).padStart(3, "0")}.${MIMES[m[1]]}`, order: q.i });
+    }
+  }));
+  ready.sort((x, y) => x.order - y.order);
+  if (ready.length) {
+    await withTenant(db, tenantId, async (tx) => {
+      for (const a of ready) {
+        await tx.query(
+          `INSERT INTO album_assets (id, tenant_id, album_id, storage_key, thumb_key, filename, mime, bytes, width, height, source_ref, created_at)
+           VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, $8, $9, $10, clock_timestamp())`,
+          [a.id, tenantId, albumId, a.key, a.filename, a.mime, a.bytes, a.width, a.height, a.ref],
+        );
+      }
+      await tx.query("UPDATE albums SET updated_at = now() WHERE id = $1", [albumId]);
+      await audit(tx, tenantId, actor, "album.import_delivery", albumId, { session: sessionId, which, count: ready.length });
+    });
+  }
+  return { imported: ready.length, skipped: rows.length - ready.length };
 }

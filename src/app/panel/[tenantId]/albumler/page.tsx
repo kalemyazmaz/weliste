@@ -7,6 +7,8 @@ import { getTenant } from "@/lib/service";
 import { getModules } from "@/lib/modules";
 import { moduleAppliesTo } from "@/lib/module-catalog";
 import { listAlbums } from "@/lib/albums";
+import { listCustomers } from "@/lib/customers";
+import { scopeFor } from "@/lib/scope";
 import { storageDriver } from "@/lib/storage";
 import { isSectorKey, SECTORS } from "@/lib/sectors";
 import { PanelShell } from "@/components/panel-shell";
@@ -27,11 +29,14 @@ export default async function AlbumsPage({ params }: { params: Promise<{ tenantI
   if (!tenant || !tenant.sector || !isSectorKey(tenant.sector)) notFound();
   const modules = await getModules(db, tenantId);
   if (!moduleAppliesTo("albums", tenant.sector) || !modules.albums) notFound();
-  const albums = await listAlbums(db, tenantId);
+  const [albums, customers] = await Promise.all([
+    listAlbums(db, tenantId),
+    scopeFor(db, tenantId, user.id, role).then((scope) => listCustomers(db, tenantId, scope)),
+  ]);
 
   return (
     <PanelShell tenantId={tenantId} tenantName={tenant.name} sectorLabel={SECTORS[tenant.sector].label} current="albumler" modules={modules} role={role} publicHref={`/randevu/${tenant.sector}/${tenantId}`} title="Albümler" hideTitle>
-      <AlbumList tenantId={tenantId} initial={albums} storageReady={storageDriver() !== "none"} />
+      <AlbumList tenantId={tenantId} initial={albums} storageReady={storageDriver() !== "none"} customers={customers.map((c) => ({ phone: c.phone, name: c.name }))} />
     </PanelShell>
   );
 }

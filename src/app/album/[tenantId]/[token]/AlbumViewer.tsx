@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LAYOUTS, STATUS_LABEL } from "@/lib/album-catalog";
+import { isFree, STATUS_LABEL, type AlbumSize, type Spread } from "@/lib/album-catalog";
+import { SpreadCanvas } from "@/components/album-spread";
 
 interface Data {
-  firm: string; title: string; clientName: string; status: string;
+  firm: string; title: string; clientName: string; status: string; size: AlbumSize;
   binding: { material: string; color: string; coverText: string; box: boolean };
-  spreads: Array<{ layout: string; photos: Array<string | null> }>;
+  spreads: Spread[];
+  photos: Record<string, { src: string; width: number; height: number }>;
   spreadW: number; spreadH: number;
 }
 
@@ -54,14 +56,9 @@ export function AlbumViewer({ tenantId, token, data }: { tenantId: string; token
           {page === 0 ? (
             <div className="av-cover" data-color={data.binding.color}><span>{data.binding.coverText || data.title}</span><small>{data.firm}</small></div>
           ) : (
-            <>
-              <span className="av-gutter" aria-hidden="true" />
-              {(LAYOUTS[s!.layout]?.slots ?? []).map((slot, i) => (
-                <div key={i} className="av-slot" style={{ left: `${slot.x * 100}%`, top: `${slot.y * 100}%`, width: `${slot.w * 100}%`, height: `${slot.h * 100}%` }}>
-                  {s!.photos[i] ? <img src={s!.photos[i]!} alt={`Açılım ${page}, fotoğraf ${i + 1}`} /> : null}
-                </div>
-              ))}
-            </>
+            <SpreadCanvas size={data.size} spread={s!} photo={(id) => { const p = data.photos[id]; return p ? { ...p, alt: `Açılım ${page}` } : undefined; }} className="av-spread">
+              {!isFree(s!) && <span className="av-gutter" aria-hidden="true" />}
+            </SpreadCanvas>
           )}
         </div>
       </div>

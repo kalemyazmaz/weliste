@@ -80,6 +80,23 @@ export async function headObject(key: string): Promise<{ bytes: number } | null>
   try { const s = await stat(`${localDir()}/${key}`); return { bytes: s.size }; } catch { return null; }
 }
 
+// Sunucudan doğrudan yazma (ör. teslim galerisinden albüme aktarma).
+export async function putObject(key: string, body: Uint8Array, mime: string): Promise<void> {
+  if (!safeKey(key)) throw new Error("bad key");
+  const r = r2();
+  if (r) {
+    const res = await r.client.fetch(`${r.base}/${encodeKey(key)}`, { method: "PUT", headers: { "Content-Type": mime }, body: body as BodyInit });
+    if (!res.ok) throw new Error(`put ${res.status}`);
+    return;
+  }
+  if (storageDriver() !== "local") throw new Error("storage not configured");
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { dirname } = await import("node:path");
+  const path = `${localDir()}/${key}`;
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, body);
+}
+
 export async function deleteObject(key: string): Promise<void> {
   if (!safeKey(key)) return;
   const r = r2();

@@ -841,6 +841,10 @@ CREATE TABLE IF NOT EXISTS album_assets (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS album_assets_album ON album_assets (album_id);
+-- Albüm müşteri kaydına bağlanır (telefon); teslim galerisinden aktarılan fotoğraf kaynağıyla tutulur (tekrar aktarımı önler).
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS client_phone text NOT NULL DEFAULT '' CHECK (char_length(client_phone) <= 20);
+ALTER TABLE album_assets ADD COLUMN IF NOT EXISTS source_ref text;
+CREATE UNIQUE INDEX IF NOT EXISTS album_assets_source ON album_assets (album_id, source_ref) WHERE source_ref IS NOT NULL;
 DO $$
 DECLARE t text;
 BEGIN
