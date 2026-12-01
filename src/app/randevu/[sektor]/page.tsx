@@ -45,8 +45,8 @@ export default async function SectorPage({ params }: { params: Promise<{ sektor:
           {cards.length === 0 ? (
             <p style={{ margin: 0, color: MUTED, fontSize: "1.05rem" }}>Bu sektörde henüz yayında firma yok.</p>
           ) : (
-            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 320px))", justifyContent: "start" }}>
-              {cards.map((c) => <FirmCard key={c.tenantId} c={c} compact />)}
+            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))" }}>
+              {cards.map((c) => <FirmCard key={c.tenantId} c={c} />)}
             </ul>
           )}
         </section>

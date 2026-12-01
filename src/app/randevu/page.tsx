@@ -15,7 +15,6 @@ export const dynamic = "force-dynamic";
 const NAVY = "var(--plum-700)";
 const INK = "var(--text)";
 const STONE = "var(--bg)";
-const TURQUOISE = "var(--accent)";
 const MUTED = "var(--muted)";
 const heading = { margin: 0, fontSize: "clamp(1.7rem, 3.4vw, 2.5rem)", lineHeight: 1.08, letterSpacing: "-0.02em", color: INK, fontWeight: 800 } as const;
 
@@ -108,9 +107,9 @@ export default async function RandevuIndex() {
         {H.showFeatured && featured.length > 0 && (
           <section className="container" style={{ paddingTop: 96, paddingBottom: 72, display: "grid", gap: 36 }}>
             <h2 className="fb-view" style={heading}>{H.featuredTitle}</h2>
-            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 14, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 250px), 1fr))" }}>
+            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))" }}>
               {featured.map((c) => (
-                <FirmCard key={c.tenantId} c={c} compact />
+                <FirmCard key={c.tenantId} c={c} badge="Öne çıkan" />
               ))}
             </ul>
           </section>
@@ -129,12 +128,12 @@ export default async function RandevuIndex() {
         </section>
 
         <section className="container" style={{ paddingBottom: 96 }}>
-          <div className="fb-view" style={{ display: "grid", gap: 20, padding: "clamp(28px, 5vw, 56px)", borderRadius: 24, background: NAVY, color: "#fff", gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "center" }}>
+          <div className="fb-view" style={{ display: "grid", gap: 20, padding: "clamp(28px, 5vw, 56px)", borderRadius: 24, background: "var(--hero-grad)", color: "#fff", gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "center" }}>
             <div style={{ display: "grid", gap: 10 }}>
               <h2 style={{ ...heading, color: "#fff" }}>{H.ctaTitle}</h2>
               <p style={{ margin: 0, lineHeight: 1.55, color: "rgba(255,255,255,0.88)", maxWidth: "52ch" }}>{H.ctaText}</p>
             </div>
-            <Link href="/kayit" className="fb-press" style={{ padding: "14px 22px", borderRadius: 12, background: TURQUOISE, color: INK, fontWeight: 800, textDecoration: "none", whiteSpace: "nowrap" }}>{H.ctaButton}</Link>
+            <Link href="/kayit" className="fb-press" style={{ padding: "14px 22px", borderRadius: 12, background: "#FFFFFF", color: "#0E3A47", fontWeight: 800, textDecoration: "none", whiteSpace: "nowrap" }}>{H.ctaButton}</Link>
           </div>
         </section>
 

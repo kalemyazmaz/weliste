@@ -61,7 +61,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
                 <h1 style={{ margin: 0, fontSize: "clamp(1.6rem, 3vw, 2.2rem)" }}>{page.name}</h1>
                 <span style={{ color: "var(--muted)" }}>{SECTORS[sektor].label} · {page.city}</span>
                 <span style={{ color: "var(--muted)", fontSize: ".92rem" }}>
-                  <span style={{ color: "#f59e0b" }}>{stars(page.rating.average)}</span> {page.rating.count > 0 ? `${page.rating.average.toFixed(1)} · ${page.rating.count} değerlendirme` : "Henüz değerlendirme yok"}
+                  <span style={{ color: "#9A6410" }}>{stars(page.rating.average)}</span> {page.rating.count > 0 ? `${page.rating.average.toFixed(1)} · ${page.rating.count} değerlendirme` : "Henüz değerlendirme yok"}
                 </span>
               </header>
 
@@ -84,15 +84,46 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
               )}
 
               {page.showServices && booking.services.length > 0 && (
-                <section id="hizmetler" style={{ display: "grid", gap: 10, scrollMarginTop: 96 }}>
-                  <h2 style={sectionTitle}>Hizmetler</h2>
-                  <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
+                <section id="hizmetler" className="fd-sec" style={{ scrollMarginTop: 96 }}>
+                  <header className="fd-sec__head"><span>01</span><h2>Hizmetler ve paketler</h2><small>{booking.services.length} aktif hizmet</small></header>
+                  <ul className="fd-svcs">
                     {booking.services.map((s) => (
-                      <li key={s.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "9px 12px", borderRadius: 10, border: "1px solid var(--line)", background: "var(--surface)" }}>
-                        <span><strong>{s.name}</strong> <span style={{ color: "var(--muted)", fontSize: ".88rem" }}>{sektor === "dugun-salonu" ? `· ${s.guestCount ?? "–"} kişi · ${venueMenuLabel(s.menu) || "Menü belirtilmedi"}` : `· ${s.durationMin} dk`}</span></span>
-                        {page.showPrices && <span style={{ fontWeight: 700 }}>{s.priceTl > 0 ? TL(s.priceTl) : "Belirtilmemiş"}</span>}
+                      <li key={s.id} className="fd-svc">
+                        <div className="fd-svc__text">
+                          <strong>{s.name}{s.tag && <em>{s.tag}</em>}</strong>
+                          {s.features.length > 0 && <p>{s.features.slice(0, 3).join(" · ")}{s.features.length > 3 ? " …" : ""}</p>}
+                          <small>{sektor === "dugun-salonu" ? `${s.guestCount ?? "–"} kişi · ${venueMenuLabel(s.menu) || "Menü belirtilmedi"}` : s.durationMin >= 60 ? `${+(s.durationMin / 60).toFixed(1)} saat` : `${s.durationMin} dk`}</small>
+                        </div>
+                        {page.showPrices && <span className="fd-svc__price">{s.priceTl > 0 ? TL(s.priceTl) : "Sorunuz"}</span>}
+                        <a className="fd-svc__add" href={inquirySector ? "#teklif" : "#randevu"} aria-label={`${s.name} için ${inquirySector ? "teklif iste" : "randevu al"}`}>+</a>
                       </li>
                     ))}
+                  </ul>
+                </section>
+              )}
+
+              {booking.staff.length > 0 && (
+                <section className="fd-sec">
+                  <header className="fd-sec__head"><span>02</span><h2>Ekip</h2></header>
+                  <ul className="fd-team">
+                    {booking.staff.map((m) => (
+                      <li key={m.id}>
+                        <span className="fd-team__av" aria-hidden="true">{m.name.trim().charAt(0).toLocaleUpperCase("tr-TR")}</span>
+                        <span><strong>{m.name}</strong>{m.role && <small>{m.role}</small>}{!inquirySector && <a href="#randevu">{m.name.split(" ")[0]} ile randevu oluştur →</a>}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {booking.dayHours && (
+                <section className="fd-sec">
+                  <header className="fd-sec__head"><span>03</span><h2>Çalışma saatleri</h2>{page.isOpenNow && <small className="fd-open">● Şu an açık</small>}</header>
+                  <ul className="fd-hours">
+                    {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+                      const h = booking.dayHours![d];
+                      return <li key={d} className={new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Istanbul" })).getDay() === d ? "is-today" : ""}><span>{["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"][d]}</span><b>{h ? `${minToClock(h.open)} – ${minToClock(h.close)}` : "Kapalı"}</b></li>;
+                    })}
                   </ul>
                 </section>
               )}
@@ -109,8 +140,8 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
                 </section>
               )}
 
-              <section style={{ display: "grid", gap: 10 }}>
-                <h2 style={sectionTitle}>Konum</h2>
+              <section className="fd-sec">
+                <header className="fd-sec__head"><span>04</span><h2>Konum ve ulaşım</h2></header>
                 <div style={{ ...card, gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "center" }}>
                   <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
                     <strong>{page.city}</strong>
@@ -121,7 +152,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
               </section>
             </div>
 
-            <aside className="bp-side" style={{ display: "grid", gap: 14 }}>
+            <aside className="bp-side" id={inquirySector ? "teklif" : "randevu"} style={{ display: "grid", gap: 14, scrollMarginTop: 96 }}>
               {!inquirySector && <div style={card}>
                 <strong>{page.isOpenNow ? "Şu an açık" : page.hoursToday ? "Şu an kapalı" : "Bugün kapalı"}</strong>
                 <span style={{ color: "var(--muted)", fontSize: ".92rem" }}>
@@ -146,7 +177,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
               <div style={{ ...card, gap: 12 }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
                   <span style={{ fontSize: "2.4rem", fontWeight: 800, lineHeight: 1 }}>{page.rating.count > 0 ? page.rating.average.toFixed(1) : "–"}</span>
-                  <span style={{ color: "#f59e0b", fontSize: "1.2rem" }}>{stars(page.rating.average)}</span>
+                  <span style={{ color: "#9A6410", fontSize: "1.2rem" }}>{stars(page.rating.average)}</span>
                 </div>
                 <span style={{ color: "var(--muted)", fontSize: ".92rem" }}>{page.rating.count} değerlendirme</span>
                 <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 6 }}>
@@ -154,7 +185,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
                     <li key={labels[i]} style={{ display: "grid", gridTemplateColumns: "14px 1fr 34px", gap: 8, alignItems: "center", fontSize: ".88rem" }}>
                       <span>{labels[i]}</span>
                       <span aria-hidden="true" style={{ height: 8, borderRadius: 999, background: "var(--line)", overflow: "hidden" }}>
-                        <span style={{ display: "block", height: "100%", width: total ? `${(n / total) * 100}%` : "0%", background: "#f59e0b" }} />
+                        <span style={{ display: "block", height: "100%", width: total ? `${(n / total) * 100}%` : "0%", background: "#9A6410" }} />
                       </span>
                       <span style={{ color: "var(--muted)", textAlign: "right" }}>{n}</span>
                     </li>
@@ -171,7 +202,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
                       <li key={r.id} style={{ display: "grid", gap: 4, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--line)", background: "var(--surface)" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                           <strong>{r.customerName}</strong>
-                          <span style={{ color: "#f59e0b" }}>{stars(r.rating)}</span>
+                          <span style={{ color: "#9A6410" }}>{stars(r.rating)}</span>
                         </div>
                         {r.body && <p style={{ margin: 0 }}>{r.body}</p>}
                       </li>
