@@ -1497,3 +1497,33 @@ a.cd-contact:hover { border-color: var(--input-line); text-decoration: none; }
 .cd-timeline li.is-muted::before { background: var(--input-line); }
 .cd-timeline strong { font-size: .9rem; }
 .cd-timeline small { color: var(--muted); font-size: .8rem; }
+
+/* Stitch: İşletme profili (bp-) */
+.bp { display: grid; gap: 18px; min-width: 0; }
+.bp-layout { display: grid; gap: 18px; min-width: 0; }
+@media (min-width: 1200px) { .bp-layout { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; } .bp-aside { position: sticky; top: 84px; } }
+.bp-main { display: grid; gap: 18px; min-width: 0; align-content: start; }
+.bp-main .pb-card { margin-bottom: 0; }
+.bp-aside { display: grid; gap: 18px; align-content: start; }
+.bp-card { overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.bp-card__cover { position: relative; height: 120px; overflow: hidden; background: var(--hero-grad); }
+.bp-card__cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bp-card__body { position: relative; display: grid; gap: 6px; padding: 34px 16px 16px; }
+.bp-card__logo { position: absolute; top: -26px; left: 16px; display: grid; place-items: center; width: 52px; height: 52px; overflow: hidden; border: 3px solid var(--surface); border-radius: 12px; background: #0E3A47; color: #fff; font-family: var(--font-display); font-size: 1.4rem; }
+.bp-card__logo img { width: 100%; height: 100%; object-fit: cover; }
+.bp-card__rate { position: absolute; top: 10px; right: 16px; color: var(--teal-ink); font-size: .78rem; font-weight: 700; }
+.bp-card__body strong { font-size: 1.1rem; }
+.bp-card__body small { color: var(--muted); font-size: .82rem; }
+.bp-card__body p { margin: 0; color: var(--muted); font-size: .86rem; line-height: 1.45; }
+.bp-card__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.bp-card__chips span { padding: 3px 8px; border-radius: 6px; background: var(--subtle); font-size: .74rem; font-weight: 600; }
+.bp-card__btns { display: flex; gap: 8px; margin-top: 6px; }
+.bp-card__btn { flex: 1; display: grid; place-items: center; min-height: 36px; border: 1px solid var(--line); border-radius: 10px; font-size: .84rem; font-weight: 700; }
+.bp-card__btn.is-primary { background: #0E3A47; border-color: #0E3A47; color: #fff; }
+.bp-live__link { justify-self: start; color: var(--teal-ink); font-size: .86rem; font-weight: 700; }
+.bp-rule { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border-radius: 12px; background: var(--subtle); }
+.bp-rule span { display: grid; gap: 2px; min-width: 0; }
+.bp-rule small { color: var(--muted); font-size: .8rem; }
+.bp-rule b { padding: 3px 10px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: .78rem; }
+.bp-rule b.is-on { background: var(--ok-soft); color: var(--teal-ink); }
+.bp-rule a { color: var(--text); font-size: .84rem; font-weight: 700; }

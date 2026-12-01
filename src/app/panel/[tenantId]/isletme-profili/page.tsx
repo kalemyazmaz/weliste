@@ -13,6 +13,7 @@ import { isSectorKey, SECTORS } from "@/lib/sectors";
 import { PanelShell } from "@/components/panel-shell";
 import { PublishCard } from "./PublishCard";
 import { BusinessProfileEditor } from "./BusinessProfileEditor";
+import { fitStyle } from "@/lib/image-fit";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,19 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
       role={role}
       publicHref={`/randevu/${tenant.sector}/${tenantId}`}
       title="İşletme profili"
+      hideTitle
     >
+      <div className="bp">
+      <header className="ap-head">
+        <div className="ap-head__text">
+          <p className="ap-eyebrow"><span className="cr-tag">Marka &amp; Profil</span><i aria-hidden="true" />{wp.published ? "Yayında" : "Yayında değil"}</p>
+          <h1 className="ap-title">İşletme Profili</h1>
+          <p className="cr-desc">Müşterilerin firma sayfanızda gördüğü logo, kapak, tanıtım, galeri ve yorumlar.</p>
+        </div>
+        <div className="ap-head__actions"><a className="ap-sync" href={`/randevu/${tenant.sector}/${tenantId}`} target="_blank" rel="noopener noreferrer"><span>Müşteri sayfasını aç ↗</span></a></div>
+      </header>
+      <div className="bp-layout">
+      <div className="bp-main">
       <PublishCard tenantId={tenantId} published={wp.published} publicHref={`/randevu/${tenant.sector}/${tenantId}`} serviceCount={services.length} />
       <BusinessProfileEditor tenantId={tenantId} profile={profile} serviceCount={services.length} />
       {modules.preview !== false && (
@@ -51,6 +64,34 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           <PublicPreview src={`/randevu/${tenant.sector}/${tenantId}`} published={wp.published} />
         </section>
       )}
+      </div>
+      <aside className="bp-aside">
+        <section className="ks-card bp-live">
+          <header className="ks-card__head"><div><h2>Müşteri görünümü</h2><p>Sektör listesindeki firma kartınız</p></div></header>
+          <div className="bp-card">
+            <div className="bp-card__cover">{profile.cover && <img src={profile.cover} alt="" style={fitStyle(profile.coverFit)} />}</div>
+            <div className="bp-card__body">
+              <span className="bp-card__logo">{profile.logo ? <img src={profile.logo} alt="" style={fitStyle(profile.logoFit)} /> : profile.name.charAt(0)}</span>
+              {profile.rating.count > 0 && <span className="bp-card__rate">★ {profile.rating.average.toFixed(1)} · {profile.rating.count} yorum</span>}
+              <strong>{profile.name}</strong>
+              <small>{SECTORS[tenant.sector].label}{profile.city ? ` · ${profile.city}` : ""}</small>
+              {wp.description && <p>{wp.description.slice(0, 140)}{wp.description.length > 140 ? "…" : ""}</p>}
+              {profile.amenities.length > 0 && <span className="bp-card__chips">{profile.amenities.slice(0, 3).map((a) => <span key={a}>{a}</span>)}</span>}
+              <span className="bp-card__btns"><span className="bp-card__btn is-primary">Randevu al</span><span className="bp-card__btn">WhatsApp</span></span>
+            </div>
+          </div>
+          <a className="bp-live__link" href={`/randevu/${tenant.sector}/${tenantId}`} target="_blank" rel="noopener noreferrer">Müşteri sayfasını yeni sekmede aç ↗</a>
+        </section>
+        <section className="ks-card">
+          <header className="ks-card__head"><div><h2>Bildirimler ve hatırlatmalar</h2><p>Müşterilere giden otomatik mesajlar</p></div></header>
+          <div className="bp-rule"><span><strong>WhatsApp hatırlatmaları</strong><small>Yaklaşan randevular için hatırlatma kuyruğu</small></span><b className={modules.reminders ? "is-on" : ""}>{modules.reminders ? "Açık" : "Kapalı"}</b></div>
+          <div className="bp-rule"><span><strong>Takvim aboneliği</strong><small>Randevular telefon takviminize gelir</small></span><a href={`/panel/${tenantId}/ayarlar#takvim`}>Ayarla</a></div>
+          <div className="bp-rule"><span><strong>Yorum onayı</strong><small>Yeni yorumlar onayınızdan sonra yayınlanır</small></span><b className="is-on">Açık</b></div>
+          <a className="bp-live__link" href={`/panel/${tenantId}/ayarlar#ozellikler`}>Özellikleri yönet →</a>
+        </section>
+      </aside>
+      </div>
+      </div>
     </PanelShell>
   );
 }
