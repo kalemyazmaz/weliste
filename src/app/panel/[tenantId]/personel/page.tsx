@@ -5,7 +5,7 @@ import { currentUser, membershipRole } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { SESSION_COOKIE } from "@/lib/http";
 import { getTenant } from "@/lib/service";
-import { listStaff } from "@/lib/workspace";
+import { getStaffOverview } from "@/lib/staff-overview";
 import { listMembers } from "@/lib/members";
 import { PanelShell } from "@/components/panel-shell";
 import { SECTORS, type SectorKey } from "@/lib/sectors";
@@ -27,7 +27,7 @@ export default async function StaffPage({ params }: { params: Promise<{ tenantId
   const tenant = await getTenant(db, tenantId);
   const modules = await getModules(db, tenantId);
   if (!tenant || !tenant.sector) notFound();
-  const [staff, members] = await Promise.all([listStaff(db, tenantId), listMembers(db, tenantId)]);
+  const [overview, members] = await Promise.all([getStaffOverview(db, tenantId, role === "owner"), listMembers(db, tenantId)]);
   const plans = role === "owner" && modules.payroll ? await listPlans(db, tenantId) : [];
 
   return (
@@ -40,11 +40,12 @@ export default async function StaffPage({ params }: { params: Promise<{ tenantId
       role={role}
       publicHref={`/randevu/${tenant.sector}/${tenantId}`}
       title="Personel"
+      hideTitle
     >
-      <StaffCards tenantId={tenantId} staff={staff} members={members} isOwner={role === "owner"} />
+      <StaffCards tenantId={tenantId} staff={overview.rows} summary={overview.summary} members={members} isOwner={role === "owner"} payroll={Boolean(modules.payroll)} />
       {role === "owner" && modules.payroll && plans.length > 0 && (
-        <section style={{ display: "grid", gap: 12, marginTop: 8 }}>
-          <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Maaş ve prim planları</h2>
+        <section className="ks-card" style={{ marginTop: 8 }}>
+          <header className="ks-card__head"><div><h2>Maaş ve prim planları</h2><p>Ödeme günü geldiğinde maaş ve prim kasaya gider olarak yazılır.</p></div></header>
           <PayrollPlans tenantId={tenantId} plans={plans} />
         </section>
       )}

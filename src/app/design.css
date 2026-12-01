@@ -1385,3 +1385,27 @@ body { background: var(--bg); }
 .sv-new strong { font-family: var(--font-display); font-weight: 500; font-size: 1.3rem; }
 .sv-new small { max-width: 30ch; color: var(--muted); }
 .sv-products { margin-top: 6px; }
+
+/* Stitch: Personel & Ekip (sf-) */
+.sf { display: grid; gap: 18px; min-width: 0; }
+.sf-week { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.sf-task { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--subtle) 45%, var(--surface)); }
+.sf-task header { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sf-task header > span:nth-child(2) { display: grid; min-width: 0; flex: 1; }
+.sf-task header strong, .sf-task header small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-task header small { color: var(--muted); font-size: .8rem; }
+.sf-badge { padding: 2px 8px; border-radius: 999px; background: var(--ok-soft); color: var(--teal-ink); font-size: .74rem; font-weight: 800; }
+.sf-task__body { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-size: .86rem; }
+.sf-task__body strong { color: var(--teal-ink); }
+.sf-task__body span { color: var(--muted); }
+.sf-task__when { color: var(--text) !important; font-weight: 600; text-transform: capitalize; }
+.sf-av { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 999px; background: #0E3A47; color: #fff; font-size: .78rem; font-weight: 800; }
+.sf-av--lg { width: 44px; height: 44px; font-size: .9rem; }
+.sf-tr { grid-template-columns: minmax(240px, 1.5fr) minmax(120px, .8fr) minmax(170px, 1fr) minmax(180px, 1fr) minmax(220px, 1fr); }
+.sf-tr.is-basic { grid-template-columns: minmax(240px, 1.5fr) minmax(120px, .8fr) minmax(170px, 1fr) minmax(160px, .8fr); }
+.sf-tr.is-off .cr-who__text strong { color: var(--muted); }
+.sf-money { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.sf-money small { color: var(--muted); font-size: .8rem; }
+@media (max-width: 1100px) { .sf-tr, .sf-tr.is-basic { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (max-width: 640px) { .sf-tr, .sf-tr.is-basic { grid-template-columns: minmax(0, 1fr); } }
+.sf .cr-kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }

@@ -1,147 +1,193 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { StaffOverviewRow, StaffSummary } from "@/lib/staff-overview";
 
-interface StaffItem { id: string; name: string; role: string; userId: string | null; active: boolean }
+// Personel & ekip (Stitch): göstergeler, haftalık görev dağılımı, ekip tablosu (görev ilerlemesi, çalışma modeli, ödeme ve gelir),
+// aktiflik anahtarı ve düzenleme çekmecesi. Para bilgileri yalnızca sahibe gösterilir.
+
 interface Member { userId: string; email: string; role: string }
 
-const input = { padding: "9px 10px", borderRadius: 10, border: "1px solid var(--border)", font: "inherit", width: "100%", background: "var(--surface)", color: "var(--text)" } as const;
-const label = { display: "grid", gap: 4, fontSize: ".82rem", color: "var(--muted)" } as const;
-const initials = (name: string) => name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");
+const TL = (n: number) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(n);
+const WHEN = new Intl.DateTimeFormat("tr-TR", { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
+const initials = (name: string) => name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]!.toLocaleUpperCase("tr-TR")).join("");
+const Svg = ({ d, size = 16 }: { d: string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 
 async function api(url: string, method: string, body?: unknown): Promise<string | null> {
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.ok) return null;
   const data = (await res.json().catch(() => ({}))) as { error?: string; fields?: string[] };
-  if (data.error === "staff_has_appointments") return "Bu personelin gelecek randevuları var. Önce bu randevuları iptal edin.";
+  if (data.error === "staff_has_appointments") return "Bu personelin gelecek randevuları var. Önce bu randevuları iptal edin veya başka personele taşıyın.";
   if (data.error === "user_already_linked") return "Bu hesap başka bir personele bağlı.";
   if (res.status === 403) return "Bu işlem için yetkiniz yok.";
-  return data.fields?.length ? `Hatalı alan: ${data.fields.join(", ")}` : "İşlem tamamlanamadı.";
+  return data.fields?.length ? "Ad en az 2 karakter olmalı." : "İşlem tamamlanamadı.";
 }
 
-// Personel kartları: aktiflik, unvan, hesap bağlantısı. Yalnızca sahip düzenleyebilir.
-export function StaffCards({ tenantId, staff, members, isOwner }: { tenantId: string; staff: StaffItem[]; members: Member[]; isOwner: boolean }) {
+export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll }: { tenantId: string; staff: StaffOverviewRow[]; summary: StaffSummary; members: Member[]; isOwner: boolean; payroll: boolean }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<StaffOverviewRow | "new" | null>(null);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<"tumu" | "aktif" | "pasif">("tumu");
   const base = `/api/tenants/${tenantId}/staff`;
 
   async function run(p: Promise<string | null>) {
-    setBusy(true); setError(null);
+    setError(null);
     const err = await p;
-    setBusy(false);
     if (err) setError(err); else router.refresh();
     return !err;
   }
+  const shown = staff.filter((s) => (filter === "tumu" || (filter === "aktif") === s.active) && (!q.trim() || `${s.name} ${s.role}`.toLocaleLowerCase("tr-TR").includes(q.trim().toLocaleLowerCase("tr-TR"))));
+  const busyWeek = staff.filter((s) => s.active && s.next).slice(0, 8);
+  const model = (s: StaffOverviewRow) => !s.plan ? { label: "Plan yok", tone: "muted" } : s.plan.salaryTl > 0 && s.plan.primPercent > 0 ? { label: "Maaş + prim", tone: "teal" } : s.plan.salaryTl > 0 ? { label: "Maaşlı", tone: "teal" } : { label: "Primli", tone: "warn" };
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      {error && <p role="alert" style={{ margin: 0, color: "#b42318" }}>{error}</p>}
-      <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
-        {staff.map((s) => {
-          const linked = members.find((m) => m.userId === s.userId);
-          return (
-            <article key={s.id} style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 18, padding: 18, display: "grid", gap: 14, opacity: s.active ? 1 : 0.6 }}>
-              <header style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <div aria-hidden="true" style={{ width: 52, height: 52, borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 800, color: "#fff", background: "linear-gradient(135deg, var(--plum-700), var(--accent))", flexShrink: 0 }}>
-                  {initials(s.name)}
+    <div className="sf">
+      <header className="ap-head">
+        <div className="ap-head__text">
+          <p className="ap-eyebrow"><span className="cr-tag">Ekip &amp; Personel</span><i aria-hidden="true" />{summary.active} aktif ekip üyesi</p>
+          <h1 className="ap-title">Personel ve Ekip Yönetimi</h1>
+          <p className="cr-desc">Ekibinizin görevlerini, çalışma modelini ve bu ayki performansını izleyin.</p>
+        </div>
+        {isOwner && <div className="ap-head__actions"><button type="button" className="btn btn--primary ap-new cr-new" onClick={() => setEditing("new")}><Svg d="M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M16 11h6" />Yeni personel ekle</button></div>}
+      </header>
+
+      <section className="cr-kpis" aria-label="Özet">
+        <div className="cr-kpi"><span className="cr-kpi__label">Toplam ekip</span><strong>{summary.total}<small>kişi</small></strong><em className="cr-kpi__note">{summary.active} aktif · {summary.total - summary.active} pasif</em></div>
+        <div className="cr-kpi"><span className="cr-kpi__label">Bu haftaki görevler</span><strong>{summary.weekAppts}<small>randevu</small></strong><em className="cr-kpi__note">{busyWeek.length} kişinin yaklaşan işi var</em></div>
+        {isOwner && <div className="cr-kpi"><span className="cr-kpi__label">Bu ay ödenen</span><strong>{TL(summary.monthPaid)}</strong><em className="cr-kpi__note">Kasaya personel adına yazılan giderler</em></div>}
+        {isOwner && <div className="cr-kpi"><span className="cr-kpi__label">Ekibin getirdiği gelir</span><strong className="ks-in">{TL(summary.monthIncome)}</strong><em className="cr-kpi__note">Bu ay, personele bağlı gelirler</em></div>}
+        <div className="cr-kpi"><span className="cr-kpi__label">Panel hesabı</span><strong>{summary.linked}<small>/ {summary.total}</small></strong><em className="cr-kpi__note">Hesabı bağlı personel kendi randevularını görür</em></div>
+      </section>
+
+      {busyWeek.length > 0 && (
+        <section className="ks-card">
+          <header className="ks-card__head"><div><h2>Haftalık görev dağılımı</h2><p>Ekibin sıradaki işleri</p></div></header>
+          <div className="sf-week">
+            {busyWeek.map((s) => (
+              <article key={s.id} className="sf-task">
+                <header><span className="sf-av" aria-hidden="true">{initials(s.name)}</span><span><strong>{s.name}</strong><small>{s.role || "Personel"}</small></span><span className="sf-badge">{s.weekTotal} iş</span></header>
+                <div className="sf-task__body"><strong>{s.next!.service}</strong><span>{s.next!.customer}</span><span className="sf-task__when">{WHEN.format(new Date(s.next!.startsAt))}</span></div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="cr-tool">
+        <div className="cr-tool__row">
+          <div className="cr-search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <input className="ap-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="İsim veya uzmanlık ara…" aria-label="Personel ara" />
+          </div>
+          <div className="ap-tabs" role="tablist" aria-label="Durum">
+            {([["tumu", "Tümü"], ["aktif", "Aktif"], ["pasif", "Pasif"]] as const).map(([k, l]) => <button key={k} type="button" role="tab" className="ap-tab" aria-selected={filter === k} onClick={() => setFilter(k)}>{l}</button>)}
+          </div>
+        </div>
+      </section>
+
+      {error && <p role="alert" className="ap-error">{error}</p>}
+
+      {staff.length === 0 ? (
+        <div className="cr-empty"><p>Henüz personel yok. Randevuları ekip üyelerine atamak için personel ekleyin.</p></div>
+      ) : (
+        <div className="cr-table" role="table" aria-label="Ekip">
+          <div className={`sf-tr cr-thead${isOwner ? "" : " is-basic"}`} role="row">
+            <span role="columnheader">Ekip üyesi</span><span role="columnheader">Çalışma modeli</span><span role="columnheader">Bu ayki görevler</span>
+            {isOwner && <span role="columnheader">Ücret / bu ay</span>}<span role="columnheader">Durum</span>
+          </div>
+          {shown.map((s) => {
+            const pct = s.monthTotal ? Math.round((s.monthDone / s.monthTotal) * 100) : 0;
+            const m = model(s);
+            const email = members.find((x) => x.userId === s.userId)?.email;
+            return (
+              <div key={s.id} className={`sf-tr cr-row${isOwner ? "" : " is-basic"}${s.active ? "" : " is-off"}`} role="row">
+                <div className="cr-who" role="cell">
+                  <span className="sf-av sf-av--lg" aria-hidden="true">{initials(s.name)}</span>
+                  <span className="cr-who__text"><strong>{s.name}</strong><small>{s.role || "Personel"}{email ? ` · ${email}` : " · Hesap bağlı değil"}</small></span>
                 </div>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</strong>
-                  <span style={{ color: "var(--muted)", fontSize: ".88rem" }}>{s.role || "Personel"}</span>
+                <div role="cell"><span className={`cr-chip cr-chip--${m.tone}`}>{payroll || isOwner ? m.label : "—"}</span></div>
+                <div role="cell" className="cr-money">
+                  <span className="cr-money__top"><strong>{s.monthDone} / {s.monthTotal} randevu</strong>{s.monthTotal > 0 && <small>%{pct}</small>}</span>
+                  <span className="cr-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
                 </div>
                 {isOwner && (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={s.active}
-                    aria-label={`${s.name} ${s.active ? "pasifleştir" : "aktifleştir"}`}
-                    disabled={busy}
-                    onClick={() => run(api(`${base}/${s.id}`, "PATCH", { active: !s.active }))}
-                    style={{ width: 46, height: 26, borderRadius: 999, border: 0, padding: 3, cursor: "pointer", background: s.active ? "var(--accent)" : "var(--line)", display: "flex", justifyContent: s.active ? "flex-end" : "flex-start" }}
-                  >
-                    <span style={{ width: 20, height: 20, borderRadius: "50%", background: "var(--surface)" }} />
-                  </button>
-                )}
-              </header>
-
-              {editing === s.id ? (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const f = new FormData(e.currentTarget);
-                    const ok = await run(api(`${base}/${s.id}`, "PATCH", { name: f.get("name"), role: f.get("role"), userId: f.get("userId") || null }));
-                    if (ok) setEditing(null);
-                  }}
-                  style={{ display: "grid", gap: 8 }}
-                >
-                  <label style={label}>Ad soyad<input name="name" required minLength={2} defaultValue={s.name} style={input} /></label>
-                  <label style={label}>Unvan<input name="role" defaultValue={s.role} style={input} /></label>
-                  <label style={label}>Bağlı hesap
-                    <select name="userId" defaultValue={s.userId ?? ""} style={input}>
-                      <option value="">Bağlı hesap yok</option>
-                      {members.map((m) => <option key={m.userId} value={m.userId}>{m.email}</option>)}
-                    </select>
-                  </label>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button type="submit" disabled={busy} style={{ padding: "8px 14px", borderRadius: 10, border: 0, background: "var(--plum-700)", color: "#fff", cursor: "pointer" }}>Kaydet</button>
-                    <button type="button" onClick={() => setEditing(null)} style={{ padding: "8px 14px", borderRadius: 10, border: "1px solid var(--line)", background: "transparent", color: "var(--text)", cursor: "pointer" }}>Vazgeç</button>
+                  <div role="cell" className="sf-money">
+                    <strong>{s.plan ? [s.plan.salaryTl > 0 ? `${TL(s.plan.salaryTl)} / ay` : null, s.plan.primPercent > 0 ? `%${s.plan.primPercent} prim` : null].filter(Boolean).join(" + ") : "—"}</strong>
+                    <small>Ödenen {TL(s.paidTl)} · Gelir {TL(s.incomeTl)}</small>
                   </div>
-                </form>
-              ) : (
-                <div style={{ display: "grid", gap: 0, borderRadius: 14, background: "var(--subtle)", overflow: "hidden" }}>
-                  <Row label="Hesap" value={linked ? linked.email : "Bağlı değil"} muted={!linked} />
-                  <Row label="Durum" value={s.active ? "Aktif" : "Pasif"} muted={!s.active} />
+                )}
+                <div role="cell" className="cr-acts">
+                  <span className={`cr-chip ${s.active ? "cr-chip--ok" : "cr-chip--muted"}`}>{s.active ? (s.next ? "Görevde" : "Aktif") : "Pasif"}</span>
+                  {isOwner && (
+                    <span className="cr-acts__row">
+                      <label className="sv-switch" title={s.active ? "Aktif" : "Pasif"}><input type="checkbox" checked={s.active} onChange={() => run(api(`${base}/${s.id}`, "PATCH", { active: !s.active }))} aria-label={`${s.name} aktif`} /><span aria-hidden="true" /></label>
+                      <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(s)}>Düzenle</button>
+                      <button type="button" className="ap-icon-btn ap-icon-btn--box" aria-label={`${s.name} sil`} onClick={() => { if (window.confirm(`${s.name} silinsin mi?`)) run(api(`${base}/${s.id}`, "DELETE", {})); }}><Svg d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></button>
+                    </span>
+                  )}
                 </div>
-              )}
-
-              {isOwner && editing !== s.id && (
-                <footer style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--line)", paddingTop: 12 }}>
-                  <button type="button" disabled={busy} onClick={() => setEditing(s.id)} style={{ background: "none", border: 0, color: "var(--accent)", fontWeight: 700, cursor: "pointer", padding: 0 }}>Detaylar &amp; düzenle →</button>
-                  <button type="button" disabled={busy} aria-label={`${s.name} sil`} onClick={() => { if (window.confirm(`${s.name} silinsin mi?`)) run(api(`${base}/${s.id}`, "DELETE", {})); }} style={{ width: 36, height: 36, borderRadius: 10, border: "1px solid var(--line)", background: "transparent", color: "#b42318", cursor: "pointer" }}>✕</button>
-                </footer>
-              )}
-            </article>
-          );
-        })}
-
-        {isOwner && !adding && (
-          <button type="button" onClick={() => setAdding(true)} style={{ minHeight: 200, borderRadius: 18, border: "2px dashed var(--line)", background: "transparent", color: "var(--muted)", cursor: "pointer", fontWeight: 700 }}>
-            + Yeni personel
-          </button>
-        )}
-      </div>
-
-      {isOwner && adding && (
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            const ok = await run(api(base, "POST", { name: f.get("name"), role: f.get("role") }));
-            if (ok) { setAdding(false); e.currentTarget.reset(); }
-          }}
-          style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", alignItems: "end", padding: 16, borderRadius: 18, border: "1px solid var(--line)", background: "var(--surface)" }}
-        >
-          <label style={label}>Ad soyad<input name="name" required minLength={2} placeholder="Zeynep Aydın" style={input} /></label>
-          <label style={label}>Unvan<input name="role" placeholder="Stilist" style={input} /></label>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="submit" disabled={busy} style={{ padding: "10px 16px", borderRadius: 10, border: 0, background: "var(--plum-700)", color: "#fff", cursor: "pointer" }}>Ekle</button>
-            <button type="button" onClick={() => setAdding(false)} style={{ padding: "10px 16px", borderRadius: 10, border: "1px solid var(--line)", background: "transparent", color: "var(--text)", cursor: "pointer" }}>Vazgeç</button>
-          </div>
-        </form>
+              </div>
+            );
+          })}
+        </div>
       )}
+
+      {editing && <StaffDrawer key={editing === "new" ? "new" : editing.id} base={base} item={editing === "new" ? null : editing} members={members} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
     </div>
   );
 }
 
-function Row({ label: l, value, muted }: { label: string; value: string; muted?: boolean }) {
+function StaffDrawer({ base, item, members, onClose, onSaved }: { base: string; item: StaffOverviewRow | null; members: Member[]; onClose: () => void; onSaved: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
+  }, [onClose]);
+  async function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    setBusy(true); setError(null);
+    const err = await api(item ? `${base}/${item.id}` : base, item ? "PATCH" : "POST", item ? { name: f.get("name"), role: f.get("role"), userId: f.get("userId") || null } : { name: f.get("name"), role: f.get("role") });
+    setBusy(false);
+    if (err) setError(err); else onSaved();
+  }
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 12px", borderBottom: "1px solid var(--line)", fontSize: ".9rem" }}>
-      <span style={{ color: "var(--muted)" }}>{l}</span>
-      <span style={{ color: muted ? "var(--muted)" : "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value}</span>
+    <div className="dr-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="dr" role="dialog" aria-modal="true" aria-label={item ? "Personeli düzenle" : "Yeni personel"}>
+        <header className="dr-head">
+          <div><p className="dr-eyebrow"><span>Ekip üyesi</span></p><h2>{item ? item.name : "Yeni personel"}</h2><p className="dr-desc">Panel hesabı bağlanan personel yalnızca kendisine atanmış randevuları ve müşterileri görür.</p></div>
+          <button type="button" className="ap-icon-btn" onClick={onClose} aria-label="Kapat"><Svg d="M6 6l12 12M18 6 6 18" size={18} /></button>
+        </header>
+        <div className="dr-body">
+          <form id="sf-form" className="dr-form" onSubmit={save}>
+            <section className="dr-sec">
+              <h3 className="dr-sec__title">Kişi bilgileri</h3>
+              <label className="ap-field">Ad soyad<input className="ap-input" name="name" required minLength={2} maxLength={120} defaultValue={item?.name} /></label>
+              <label className="ap-field">Uzmanlık / unvan<input className="ap-input" name="role" maxLength={80} defaultValue={item?.role} placeholder="Baş fotoğrafçı, makyaj sanatçısı…" /></label>
+              {item && (
+                <label className="ap-field">Bağlı panel hesabı
+                  <select className="ap-input" name="userId" defaultValue={item.userId ?? ""}>
+                    <option value="">Bağlı hesap yok</option>
+                    {members.map((m) => <option key={m.userId} value={m.userId}>{m.email}</option>)}
+                  </select>
+                </label>
+              )}
+              {item && <p className="ca-muted">Ekip üyelerini Ayarlar → Ekip bölümünden davet edebilirsiniz. Maaş ve prim planı aşağıdaki "Maaş ve prim planları" bölümündedir.</p>}
+            </section>
+            {error && <p role="alert" className="ap-error">{error}</p>}
+          </form>
+          <footer className="dr-foot">
+            <span className="dr-foot__sum" />
+            <button type="button" className="btn btn--ghost" onClick={onClose}>İptal</button>
+            <button type="submit" form="sf-form" className="btn btn--primary" disabled={busy}>{busy ? "Kaydediliyor…" : "Kaydet"}</button>
+          </footer>
+        </div>
+      </div>
     </div>
   );
 }

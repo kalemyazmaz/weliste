@@ -1680,6 +1680,28 @@ test("service packages: features, cost, tag and active; inactive services cannot
   await expectAppError(updateService(db, "sv-1", serviceId, { name: "Saç kesimi", priceTl: 600, durationMin: 60, costTl: -5 }, "x"), 422, "validation");
 });
 
+// ---------- Personel özeti ----------
+test("staff overview: monthly tasks, next job, plan and money only for owners", async () => {
+  const { getStaffOverview } = await import("../src/lib/staff-overview");
+  const { setAppointmentOutcome } = await import("../src/lib/appointments");
+  const { savePlan } = await import("../src/lib/payroll");
+  const { serviceId, staffIds } = await seedBookable("so-1", 2, true);
+  const a = await createAppointment(db, "so-1", appt(serviceId, "10:00", { staffId: staffIds[0] }), { publicBooking: false });
+  await createAppointment(db, "so-1", appt(serviceId, "12:00", { staffId: staffIds[0] }), { publicBooking: false });
+  await setAppointmentOutcome(db, "so-1", a.id, "tamamlandi", "x");
+  await savePlan(db, "so-1", staffIds[0], { monthlySalaryTl: 20000, primPercent: 10, paymentDay: 5 }, "x");
+  const now = new Date(`${APPT_DATE}T06:00:00Z`);
+  const own = await getStaffOverview(db, "so-1", true, now);
+  const s0 = own.rows.find((r) => r.id === staffIds[0])!;
+  assert.deepEqual([s0.monthTotal, s0.monthDone, s0.weekTotal], [2, 1, 2]);
+  assert.equal(s0.next?.service, "Saç kesimi");
+  assert.deepEqual(s0.plan, { salaryTl: 20000, primPercent: 10 });
+  assert.equal(own.summary.total, 2);
+  const basic = await getStaffOverview(db, "so-1", false, now);
+  assert.equal(basic.rows.find((r) => r.id === staffIds[0])!.plan, null, "para bilgisi yalnızca sahibe");
+  assert.equal(basic.summary.monthIncome, 0);
+});
+
 async function main() {
   await setup();
   let failed = 0;
