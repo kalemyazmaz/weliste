@@ -167,7 +167,7 @@ export function CustomersView({ tenantId, customers, summary, staffNames, isOwne
                     ? <img src={c.photo} alt="" width={44} height={44} className="cr-av cr-av--img" /> // eslint-disable-line @next/next/no-img-element
                     : <span className="cr-av" aria-hidden="true">{initials(c.name)}</span>}
                   <span className="cr-who__text">
-                    <button type="button" className="cr-name" onClick={() => setOpenPhone(c.phone)}>{c.name || "İsimsiz müşteri"}</button>
+                    <Link className="cr-name" href={`/panel/${tenantId}/musteriler/${c.phone}`}>{c.name || "İsimsiz müşteri"}</Link>
                     <small>{phoneLabel(c.phone)}{c.email ? ` · ${c.email}` : ""}</small>
                   </span>
                 </div>
@@ -190,7 +190,7 @@ export function CustomersView({ tenantId, customers, summary, staffNames, isOwne
                   <span className="cr-acts__row">
                     <a className="ap-icon-btn ap-icon-btn--box" href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener noreferrer" aria-label={`${c.name} ile WhatsApp'tan yazış`} title="WhatsApp"><Icon d={I.msg} /></a>
                     <Link className="ap-icon-btn ap-icon-btn--box" href={newAppt(c)} aria-label={`${c.name} için randevu oluştur`} title="Randevu oluştur"><Icon d={I.plus} /></Link>
-                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpenPhone(c.phone)}>Detay ›</button>
+                    <Link className="btn btn--ghost btn--sm" href={`/panel/${tenantId}/musteriler/${c.phone}`}>Detay ›</Link>
                   </span>
                 </div>
               </div>
@@ -214,7 +214,7 @@ export function CustomersView({ tenantId, customers, summary, staffNames, isOwne
                   <div><dt>Kalan</dt><dd className={c.balanceTl > 0 ? "is-due" : ""}>{TL(c.balanceTl)}</dd></div>
                 </dl>
                 <footer>
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpenPhone(c.phone)}>Detayları gör</button>
+                  <Link className="btn btn--ghost btn--sm" href={`/panel/${tenantId}/musteriler/${c.phone}`}>Detayları gör</Link>
                   <Link className="ap-icon-btn ap-icon-btn--box" href={newAppt(c)} aria-label={`${c.name} için randevu oluştur`}><Icon d={I.plus} /></Link>
                 </footer>
               </article>
