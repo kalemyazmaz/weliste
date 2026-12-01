@@ -756,3 +756,24 @@ DO $$ BEGIN
     GRANT SELECT, INSERT, UPDATE, DELETE ON calendar_feeds TO organiza_app;
   END IF;
 END $$;
+
+-- Stüdyo notları: işletme içi kısa yapılacaklar / hatırlatmalar (randevu sayfasında). Tüm üyeler görür ve yönetir.
+CREATE TABLE IF NOT EXISTS studio_notes (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 120),
+  body text NOT NULL DEFAULT '' CHECK (char_length(body) <= 500),
+  done boolean NOT NULL DEFAULT false,
+  created_by text REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS studio_notes_tenant ON studio_notes (tenant_id, done, created_at DESC);
+ALTER TABLE studio_notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE studio_notes FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON studio_notes;
+CREATE POLICY tenant_isolation ON studio_notes USING (tenant_id = current_setting('app.tenant_id', true)) WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON studio_notes TO organiza_app;
+  END IF;
+END $$;

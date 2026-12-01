@@ -9,6 +9,9 @@ import { getTenant } from "@/lib/service";
 import { listAppointmentsRange } from "@/lib/appointments";
 import { listProducts } from "@/lib/products";
 import { listCustomers } from "@/lib/customers";
+import { listNotes } from "@/lib/studio-notes";
+import { listVenueInquiries } from "@/lib/venue";
+import { moduleAppliesTo } from "@/lib/module-catalog";
 import { getProfile, listServices, listStaff } from "@/lib/workspace";
 import { isSectorKey, SECTORS } from "@/lib/sectors";
 import { AppointmentCalendar, type View } from "./AppointmentCalendar";
@@ -86,6 +89,11 @@ export default async function AppointmentsPage({ params, searchParams }: { param
     occupancy: capacity > 0 ? Math.min(1, booked / capacity) : null,
   };
   const todayFlow = weekItems.filter((a) => dayKey(a.startsAt) === today);
+  const notes = await listNotes(db, tenantId, 20);
+  // Teklif talepleri yalnızca bu modülün olduğu sektörlerde (düğün salonu, organizasyon).
+  const inquiries = moduleAppliesTo("venue_inquiries", tenant.sector) && modules.venue_inquiries !== false
+    ? (await listVenueInquiries(db, tenantId)).filter((q) => q.status === "yeni").slice(0, 5)
+    : null;
   // Yaklaşan randevuların hatırlatmaları kuyruğa alınır; bekleyenler panelde listelenir.
   await queueReminders(db, tenantId);
   const reminders = await listQueuedReminders(db, tenantId, scope);
@@ -126,6 +134,8 @@ export default async function AppointmentsPage({ params, searchParams }: { param
             ownStaffOnly={!scope.all}
             week={week}
             todayFlow={todayFlow}
+            notes={notes}
+            inquiries={inquiries}
             initialPhone={initialPhone}
             initialName={initialName}
           />

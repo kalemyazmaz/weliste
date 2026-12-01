@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { InquiriesPanel, NotesPanel, type Inquiry, type Note } from "./SidePanels";
 
 // Randevu takvimi: gün, hafta, ay ve liste görünümü; randevu detayı (ödeme, sonuç, taşıma, iptal)
 // ve yeni randevu penceresi (müşteri seçme/oluşturma, hizmet, ürün, ödeme ve kalan bakiye).
@@ -45,6 +46,8 @@ interface Props {
   ownStaffOnly: boolean;
   week: { from: string; to: string; today: number; total: number; occupancy: number | null };
   todayFlow: CalAppt[];
+  inquiries: Inquiry[] | null;
+  notes: Note[];
   initialPhone?: string;
   initialName?: string;
 }
@@ -185,6 +188,14 @@ export function AppointmentCalendar(p: Props) {
   const serviceNames = [...new Set(p.services.map((x) => x.name))];
   const eyebrow = { gun: "Günlük planlama", hafta: "Haftalık planlama", ay: "Aylık planlama", liste: "Randevu listesi" }[p.view];
   const flow = p.todayFlow.filter((a) => a.status === "onaylandi");
+  const [moveMsg, setMoveMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Sürükle-bırak taşıma: aynı uç (PATCH tarih/saat) kullanılır; çakışma ve çalışma saati sunucuda denetlenir.
+  async function move(id: string, date: string, time: string) {
+    setMoveMsg(null);
+    const res = await fetch(`${api}/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, time }) });
+    if (res.ok) { setMoveMsg({ ok: true, text: `Randevu ${F_SHORT.format(noon(date))} ${time} saatine taşındı.` }); router.refresh(); }
+    else setMoveMsg({ ok: false, text: await readError(res) });
+  }
 
   return (
     <div className="ap">
@@ -259,12 +270,13 @@ export function AppointmentCalendar(p: Props) {
         </div>
       </div>
 
-      <div className={`ap-layout${p.view === "hafta" || p.view === "gun" ? " ap-layout--side" : ""}`}>
+      <div className="ap-layout ap-layout--side">
       <div className="ap-layout__main">
       {p.view === "gun" && <DayView appts={byDay.get(p.day) ?? []} hours={p.dayHours[weekday(p.day)]} onOpen={setOpenId} onNew={(t) => newAt(p.day, t)} past={p.day < p.today} />}
       {p.view === "hafta" && (
         <>
-          <TimeGrid from={p.rangeFrom} today={p.today} byDay={byDay} hours={p.dayHours} onOpen={setOpenId} onNew={(d, t) => newAt(d, t)} dayHref={(d) => href("gun", d)} />
+          {moveMsg && <p role="status" className={moveMsg.ok ? "te-ok" : "ap-error"}>{moveMsg.text}</p>}
+          <TimeGrid from={p.rangeFrom} today={p.today} byDay={byDay} hours={p.dayHours} onOpen={setOpenId} onNew={(d, t) => newAt(d, t)} onMove={move} dayHref={(d) => href("gun", d)} />
           <WeekView from={p.rangeFrom} today={p.today} byDay={byDay} onOpen={setOpenId} onNew={(d) => newAt(d)} dayHref={(d) => href("gun", d)} />
         </>
       )}
@@ -273,10 +285,11 @@ export function AppointmentCalendar(p: Props) {
 
       <ul className="ap-legend" aria-label="Durum renkleri">
         {(Object.keys(STATUS) as Status[]).map((s) => <li key={s}><i className={`ap-dot ap-dot--${s}`} />{STATUS[s]}</li>)}
+        {p.view === "hafta" && <li className="ap-legend__hint">Onaylı randevuları sürükleyerek başka bir güne veya saate taşıyabilirsiniz.</li>}
       </ul>
       </div>
-      {(p.view === "hafta" || p.view === "gun") && (
-        <aside className="ap-side" aria-label="Günün akışı">
+      {(
+        <aside className="ap-side" aria-label="Günün akışı, talepler ve notlar">
           <section className="ap-flow">
             <header><h2><i aria-hidden="true" />Günün akışı</h2><span>{F_SHORT.format(noon(p.today))} {F_WD.format(noon(p.today))}</span></header>
             {flow.length === 0 ? <p className="ap-flow__empty">Bugün için bekleyen randevu yok.</p> : flow.map((a) => {
@@ -297,6 +310,8 @@ export function AppointmentCalendar(p: Props) {
               );
             })}
           </section>
+          {p.inquiries && <InquiriesPanel tenantId={p.tenantId} items={p.inquiries} />}
+          <NotesPanel tenantId={p.tenantId} initial={p.notes} />
         </aside>
       )}
       </div>
@@ -364,7 +379,9 @@ function DayView({ appts, hours, onOpen, onNew, past }: { appts: CalAppt[]; hour
 
 // Saat çizelgesi (masaüstü hafta görünümü): randevular başlangıç saatine ve süresine göre yerleşir; çakışanlar yan yana.
 const PX_PER_MIN = 1.1;
-function TimeGrid({ from, today, byDay, hours, onOpen, onNew, dayHref }: { from: string; today: string; byDay: Map<string, CalAppt[]>; hours: Props["dayHours"]; onOpen: (id: string) => void; onNew: (d: string, t?: string) => void; dayHref: (d: string) => string }) {
+function TimeGrid({ from, today, byDay, hours, onOpen, onNew, onMove, dayHref }: { from: string; today: string; byDay: Map<string, CalAppt[]>; hours: Props["dayHours"]; onOpen: (id: string) => void; onNew: (d: string, t?: string) => void; onMove: (id: string, date: string, time: string) => void; dayHref: (d: string) => string }) {
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<{ day: string; min: number } | null>(null);
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
   const minOf = (iso: string) => { const [h, m] = CLOCK.format(new Date(iso)).split(":").map(Number); return h * 60 + m; };
   let start = 24 * 60, end = 0;
@@ -409,7 +426,21 @@ function TimeGrid({ from, today, byDay, hours, onOpen, onNew, dayHref }: { from:
           const { out, count } = lanes(list);
           const h = hours[weekday(d)];
           return (
-            <div key={d} className={`ap-grid__col${d === today ? " is-today" : ""}${h ? "" : " is-closed"}`}>
+            <div key={d} className={`ap-grid__col${d === today ? " is-today" : ""}${h ? "" : " is-closed"}`}
+              onDragOver={(e) => {
+                if (!dragId || d < today || !h) return;
+                e.preventDefault();
+                const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+                const min = Math.max(start, Math.min(end - 30, start + Math.round(y / PX_PER_MIN / 30) * 30));
+                if (dropAt?.day !== d || dropAt.min !== min) setDropAt({ day: d, min });
+              }}
+              onDragLeave={() => setDropAt(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragId && dropAt && dropAt.day === d) onMove(dragId, d, hhmm(dropAt.min));
+                setDragId(null); setDropAt(null);
+              }}>
+              {dropAt?.day === d && <span className="ap-grid__drop" style={{ top: (dropAt.min - start) * PX_PER_MIN }}>{hhmm(dropAt.min)}</span>}
               {hourMarks.map((m) => (
                 <button key={m} type="button" className="ap-grid__slot" style={{ top: (m - start) * PX_PER_MIN, height: 60 * PX_PER_MIN }}
                   disabled={d < today || !h || m < h.open || m >= h.close} onClick={() => onNew(d, hhmm(m))} aria-label={`${F_LONG.format(noon(d))} ${hhmm(m)} için randevu ekle`} />
@@ -419,7 +450,10 @@ function TimeGrid({ from, today, byDay, hours, onOpen, onNew, dayHref }: { from:
                 const ht = Math.max(34, minutes(a) * PX_PER_MIN - 4);
                 const lane = out.get(a.id) ?? 0;
                 return (
-                  <button key={a.id} type="button" className={`ap-ev ap-ev--${a.status}`} onClick={() => onOpen(a.id)}
+                  <button key={a.id} type="button" className={`ap-ev ap-ev--${a.status}${dragId === a.id ? " is-dragging" : ""}`} onClick={() => onOpen(a.id)}
+                    draggable={a.status === "onaylandi" && new Date(a.startsAt).getTime() > Date.now()}
+                    onDragStart={(e) => { setDragId(a.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", a.id); }}
+                    onDragEnd={() => { setDragId(null); setDropAt(null); }}
                     style={{ top: top + 2, height: ht, left: `calc(${(lane / count) * 100}% + 3px)`, width: `calc(${100 / count}% - 6px)` }}>
                     <span className="ap-ev__time">{CLOCK.format(new Date(a.startsAt))} – {CLOCK.format(new Date(a.endsAt))}</span>
                     <span className="ap-ev__title">{a.serviceName}</span>

@@ -5,7 +5,7 @@ import { currentUser, membershipRole } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { SESSION_COOKIE } from "@/lib/http";
 import { getTenant } from "@/lib/service";
-import { listCustomers } from "@/lib/customers";
+import { getPortfolio } from "@/lib/customer-portfolio";
 import { listServices, listStaff } from "@/lib/workspace";
 import { listProducts } from "@/lib/products";
 import { scopeFor } from "@/lib/scope";
@@ -29,8 +29,8 @@ export default async function CustomersPage({ params }: { params: Promise<{ tena
   if (!tenant || !tenant.sector || !isSectorKey(tenant.sector)) notFound();
 
   const scope = await scopeFor(db, tenantId, user.id, role);
-  const [customers, staff, services, products] = await Promise.all([
-    listCustomers(db, tenantId, scope),
+  const [portfolio, staff, services, products] = await Promise.all([
+    getPortfolio(db, tenantId, scope),
     listStaff(db, tenantId),
     listServices(db, tenantId),
     modules.products ? listProducts(db, tenantId) : Promise.resolve(null),
@@ -47,8 +47,9 @@ export default async function CustomersPage({ params }: { params: Promise<{ tena
       role={role}
       publicHref={`/randevu/${tenant.sector}/${tenantId}`}
       title="Müşterilerim"
+      hideTitle
     >
-      <CustomersView tenantId={tenantId} customers={customers} staffNames={staffNames} isOwner={role === "owner"} notes={modules.notes} services={services.map((s) => ({ id: s.id, name: s.name, priceTl: s.priceTl }))} products={products} />
+      <CustomersView tenantId={tenantId} customers={portfolio.rows} summary={portfolio.summary} staffNames={staffNames} isOwner={role === "owner"} notes={modules.notes} services={services.map((s) => ({ id: s.id, name: s.name, priceTl: s.priceTl }))} products={products} />
     </PanelShell>
   );
 }

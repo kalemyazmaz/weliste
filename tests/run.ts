@@ -1590,6 +1590,53 @@ test("calendar feed: owners get all appointments, staff only theirs; rotate, lea
   assert.equal(await f.getFeed(db, "cf-1", owner), null);
 });
 
+// ---------- Stüdyo notları ----------
+test("studio notes: add, complete, delete; validation; tenant isolation", async () => {
+  const n = await import("../src/lib/studio-notes");
+  await seedBookable("sn-1", 0, true);
+  await seedBookable("sn-2", 0, true);
+  const a = await n.addNote(db, "sn-1", { title: "Işık setini hazırla", body: "14:00 provadan önce" });
+  await n.addNote(db, "sn-1", { title: "Albüm kargoya" });
+  await n.setNoteDone(db, "sn-1", a.id, { done: true }, "x");
+  const list = await n.listNotes(db, "sn-1");
+  assert.equal(list.length, 2);
+  assert.equal(list[0].title, "Albüm kargoya", "açık notlar önce");
+  assert.equal(list[1].done, true);
+  assert.equal((await n.listNotes(db, "sn-2")).length, 0, "başka işletmenin notları görünmez");
+  await expectAppError(n.setNoteDone(db, "sn-2", a.id, { done: false }, "x"), 404, "not_found");
+  await expectAppError(n.addNote(db, "sn-1", { title: "" }), 422, "validation");
+  await expectAppError(n.setNoteDone(db, "sn-1", a.id, { done: "evet" }, "x"), 422, "validation");
+  await n.deleteNote(db, "sn-1", a.id, "x");
+  assert.equal((await n.listNotes(db, "sn-1")).length, 1);
+});
+
+// ---------- Müşteri portföyü ----------
+test("customer portfolio: next appointment, paid progress, balance, contract and summary; staff scope", async () => {
+  const { getPortfolio } = await import("../src/lib/customer-portfolio");
+  const { createSale } = await import("../src/lib/customer-account");
+  const c = await import("../src/lib/contracts");
+  const { serviceId, staffIds } = await seedBookable("pf-1", 2, true);
+  await createAppointment(db, "pf-1", appt(serviceId, "10:00", { staffId: staffIds[0], payment: { amountTl: 200 } }), { publicBooking: false });
+  await createAppointment(db, "pf-1", appt(serviceId, "12:00", { staffId: staffIds[1], customerPhone: "05329990000", customerName: "Zeynep Kaya" }), { publicBooking: false });
+  await createSale(db, "pf-1", PHONE, { items: [{ serviceId, qty: 1 }], payment: { amountTl: 500 } }, "x");
+  const [tpl] = await c.listTemplates(db, "pf-1");
+  const cid = await c.createCustomerContract(db, "pf-1", PHONE, { templateId: tpl.id }, "x");
+  await c.updateContract(db, "pf-1", cid, { title: "Sözleşme", body: "x", status: "imzalandi" }, "x");
+  const { rows, summary } = await getPortfolio(db, "pf-1", { all: true }, new Date("2030-05-10T09:00:00Z"));
+  const ayse = rows.find((r) => r.name === "Ayşe Yılmaz")!;
+  assert.equal(ayse.nextService, "Saç kesimi");
+  assert.equal(ayse.billedTl, 1000, "randevu 500 + satış 500");
+  assert.equal(ayse.paidTl, 700);
+  assert.equal(ayse.balanceTl, 300);
+  assert.equal(ayse.lifetimeTl, 700);
+  assert.equal(ayse.contract, "imzalandi");
+  assert.deepEqual([summary.customers, summary.activeContracts, summary.signedContracts, summary.balanceTl, summary.withBalance, summary.monthAppts], [2, 1, 1, 800, 2, 2]);
+  const mine = await getPortfolio(db, "pf-1", { all: false, staffId: staffIds[1] }, new Date("2030-05-10T09:00:00Z"));
+  assert.deepEqual(mine.rows.map((r) => r.name), ["Zeynep Kaya"], "personel yalnızca kendi müşterisini görür");
+  assert.equal(mine.rows[0].lifetimeTl, 0, "personel kasa toplamını görmez");
+  assert.equal(mine.summary.monthAppts, 1);
+});
+
 async function main() {
   await setup();
   let failed = 0;

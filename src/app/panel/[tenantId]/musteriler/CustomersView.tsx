@@ -1,125 +1,247 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { CustomerModal } from "./CustomerModal";
 import type { CatalogItem } from "./CustomerAccount";
-import { fmtDate, initial, phoneLabel } from "./format";
+import { DATE_FMT, initial, phoneLabel } from "./format";
 
-export interface CustomerCard { phone: string; name: string; email: string; photo: string | null; total: number; lastStartsAt: string | null; nextStartsAt: string | null }
+// Müşteri portföyü (Stitch "Müşteri Portföyü & CRM"): göstergeler, arama, sekmeler, liste/kart görünümü, sayfalama.
 
-const input = { padding: "10px 12px", borderRadius: 12, border: "1px solid var(--line)", font: "inherit", background: "var(--surface)", color: "var(--text)" } as const;
+export interface CustomerCard {
+  phone: string; name: string; email: string; photo: string | null; total: number; lastStartsAt: string | null; nextStartsAt: string | null;
+  nextService: string | null; billedTl: number; paidTl: number; balanceTl: number; lifetimeTl: number; contract: "taslak" | "imzalandi" | null;
+}
+export interface Summary { customers: number; activeContracts: number; signedContracts: number; balanceTl: number; withBalance: number; monthAppts: number; weekAppts: number }
 
-// Müşteri listesi: özet kartları, arama, müşteri kartları ve detay penceresi.
-export function CustomersView({ tenantId, customers, staffNames, isOwner, notes, services, products }: {
-  tenantId: string; customers: CustomerCard[]; staffNames: Record<string, string>; isOwner: boolean; notes: boolean;
+type Tab = "tumu" | "yaklasan" | "bakiye" | "sozlesme" | "randevusuz";
+const TL = (n: number) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(n);
+const PAGE = 20;
+const initials = (name: string) => {
+  const w = name.trim().split(/\s+/).filter(Boolean);
+  return w.length >= 2 ? `${w[0][0]}${w[w.length - 1][0]}`.toLocaleUpperCase("tr-TR") : initial(name || "M");
+};
+
+function status(c: CustomerCard): { label: string; tone: "ok" | "teal" | "warn" | "muted" } {
+  if (c.contract === "imzalandi") return { label: "Sözleşme imzalandı", tone: "teal" };
+  if (c.balanceTl > 0 && c.nextStartsAt) return { label: "Ödeme bekleniyor", tone: "warn" };
+  if (c.nextStartsAt) return { label: "Yaklaşan randevu", tone: "ok" };
+  if (c.contract === "taslak") return { label: "Sözleşme taslak", tone: "warn" };
+  if (c.balanceTl > 0) return { label: "Bakiyesi var", tone: "warn" };
+  if (c.total > 0) return { label: "Tamamlandı", tone: "muted" };
+  return { label: "Yeni kayıt", tone: "muted" };
+}
+
+export function CustomersView({ tenantId, customers, summary, staffNames, isOwner, notes, services, products }: {
+  tenantId: string; customers: CustomerCard[]; summary: Summary; staffNames: Record<string, string>; isOwner: boolean; notes: boolean;
   services: CatalogItem[]; products: CatalogItem[] | null;
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
+  const [tab, setTab] = useState<Tab>("tumu");
+  const [view, setView] = useState<"liste" | "kart">("liste");
+  const [sort, setSort] = useState<"son" | "ad" | "bakiye">("son");
+  const [page, setPage] = useState(1);
   const [openPhone, setOpenPhone] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const counts: Record<Tab, number> = {
+    tumu: customers.length,
+    yaklasan: customers.filter((c) => c.nextStartsAt).length,
+    bakiye: customers.filter((c) => c.balanceTl > 0).length,
+    sozlesme: customers.filter((c) => c.contract).length,
+    randevusuz: customers.filter((c) => c.total === 0).length,
+  };
   const filtered = useMemo(() => {
     const s = q.trim().toLocaleLowerCase("tr-TR");
-    if (!s) return customers;
-    return customers.filter((c) => c.name.toLocaleLowerCase("tr-TR").includes(s) || c.phone.includes(s.replace(/\D/g, "") || "#"));
-  }, [q, customers]);
-
-  const withAppointments = customers.filter((c) => c.total > 0).length;
+    const d = q.replace(/\D/g, "");
+    const list = customers.filter((c) =>
+      (tab === "tumu" || (tab === "yaklasan" && c.nextStartsAt) || (tab === "bakiye" && c.balanceTl > 0) || (tab === "sozlesme" && c.contract) || (tab === "randevusuz" && c.total === 0)) &&
+      (!s || c.name.toLocaleLowerCase("tr-TR").includes(s) || c.email.toLocaleLowerCase("tr-TR").includes(s) || (d.length >= 3 && c.phone.includes(d))));
+    const by = sort === "ad" ? (a: CustomerCard, b: CustomerCard) => a.name.localeCompare(b.name, "tr")
+      : sort === "bakiye" ? (a: CustomerCard, b: CustomerCard) => b.balanceTl - a.balanceTl
+      : (a: CustomerCard, b: CustomerCard) => (b.nextStartsAt ?? b.lastStartsAt ?? "").localeCompare(a.nextStartsAt ?? a.lastStartsAt ?? "");
+    return [...list].sort(by);
+  }, [q, tab, sort, customers]);
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
+  const cur = Math.min(page, pages);
+  const shown = filtered.slice((cur - 1) * PAGE, cur * PAGE);
 
   async function add(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     setBusy(true); setError(null);
-    const res = await fetch(`/api/tenants/${tenantId}/customers`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: f.get("name"), phone: f.get("phone") }),
-    });
+    const res = await fetch(`/api/tenants/${tenantId}/customers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: f.get("name"), phone: f.get("phone") }) });
     setBusy(false);
     if (!res.ok) { setError("Müşteri eklenemedi. Ad ve telefonu kontrol edin."); return; }
     setAdding(false);
     router.refresh();
   }
 
-  return (
-    <div style={{ display: "grid", gap: 20 }}>
-      <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
-        <Stat label="Toplam müşteri" value={`${customers.length} kişi`} />
-        <Stat label="Randevusu olan müşteriler" value={`${withAppointments} kişi`} />
-      </div>
+  const newAppt = (c: CustomerCard) => `/panel/${tenantId}/randevular?tel=${c.phone}&ad=${encodeURIComponent(c.name)}`;
+  const Icon = ({ d }: { d: string }) => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+  const I = {
+    users: "M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM20 19v-1a4 4 0 0 0-3-3.9",
+    doc: "M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M9 13h6M9 17h6",
+    wallet: "M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8H5a2 2 0 0 1-2-2zM16 14h2",
+    cal: "M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
+    msg: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+    plus: "M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM12 12v6M9 15h6",
+    dl: "M12 3v12M7 10l5 5 5-5M5 21h14",
+    add: "M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M16 11h6",
+  };
 
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "space-between", alignItems: "center" }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="İsim veya telefon ara…" aria-label="Müşteri ara" style={{ ...input, flex: "1 1 260px", maxWidth: 420 }} />
-        <button type="button" onClick={() => setAdding((v) => !v)} style={{ padding: "10px 16px", borderRadius: 12, border: 0, background: "var(--plum-700)", color: "#fff", cursor: "pointer", fontWeight: 700 }}>
-          {adding ? "Vazgeç" : "+ Müşteri ekle"}
-        </button>
-      </div>
+  return (
+    <div className="cr">
+      <header className="ap-head">
+        <div className="ap-head__text">
+          <p className="ap-eyebrow"><span className="cr-tag">CRM &amp; Portföy</span><i aria-hidden="true" />{summary.customers} kayıtlı müşteri</p>
+          <h1 className="ap-title">Müşteri Portföyü</h1>
+          <p className="cr-desc">Müşterileriniz, yaklaşan randevuları, sözleşmeleri ve tahsilat durumu tek yerde.</p>
+        </div>
+        <div className="ap-head__actions">
+          {isOwner && <a className="ap-sync" href={`/api/tenants/${tenantId}/reports/export?donem=3ay`} download><Icon d={I.dl} /><span>Excel dışa aktar</span></a>}
+          <button type="button" className="btn btn--primary ap-new cr-new" onClick={() => setAdding((v) => !v)}><Icon d={I.add} />{adding ? "Vazgeç" : "Yeni müşteri ekle"}</button>
+        </div>
+      </header>
+
+      <section className="cr-kpis" aria-label="Özet">
+        <div className="cr-kpi"><span className="cr-kpi__label">Toplam müşteri<i><Icon d={I.users} /></i></span><strong>{summary.customers}<small>müşteri</small></strong><em className="cr-kpi__note">{counts.yaklasan} kişinin yaklaşan randevusu var</em></div>
+        <div className="cr-kpi"><span className="cr-kpi__label">Sözleşmeler<i className="is-blue"><Icon d={I.doc} /></i></span><strong>{summary.activeContracts}<small>sözleşme</small></strong><em className="cr-kpi__note">{summary.signedContracts} imzalandı</em></div>
+        <div className="cr-kpi"><span className="cr-kpi__label">Bekleyen tahsilat<i className="is-warn"><Icon d={I.wallet} /></i></span><strong className={summary.balanceTl > 0 ? "is-due" : ""}>{TL(summary.balanceTl)}<small>{summary.withBalance} müşteri</small></strong><em className="cr-kpi__note">Onaylı randevular ve satışların kalanı</em></div>
+        <div className="cr-kpi"><span className="cr-kpi__label">Bu ayki randevular<i><Icon d={I.cal} /></i></span><strong>{summary.monthAppts}<small>randevu</small></strong><em className="cr-kpi__note">{summary.weekAppts} tanesi bu hafta</em></div>
+      </section>
 
       {adding && (
-        <form onSubmit={add} style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", alignItems: "end", padding: 16, borderRadius: 18, border: "1px solid var(--line)", background: "var(--surface)" }}>
-          <label style={{ display: "grid", gap: 4, fontSize: ".82rem", color: "var(--muted)" }}>Ad soyad<input name="name" required minLength={2} style={input} /></label>
-          <label style={{ display: "grid", gap: 4, fontSize: ".82rem", color: "var(--muted)" }}>Telefon<input name="phone" type="tel" required placeholder="05XX XXX XX XX" style={input} /></label>
-          <button type="submit" disabled={busy} style={{ padding: "10px 16px", borderRadius: 12, border: 0, background: "var(--accent)", color: "#fff", cursor: "pointer", fontWeight: 700 }}>{busy ? "Ekleniyor…" : "Kaydet"}</button>
-          {error && <p role="alert" style={{ margin: 0, color: "#b42318", gridColumn: "1 / -1" }}>{error}</p>}
+        <form onSubmit={add} className="cr-add">
+          <label className="ap-field">Ad soyad<input className="ap-input" name="name" required minLength={2} /></label>
+          <label className="ap-field">Telefon<input className="ap-input" name="phone" type="tel" required placeholder="05XX XXX XX XX" /></label>
+          <button type="submit" className="btn btn--primary" disabled={busy}>{busy ? "Ekleniyor…" : "Kaydet"}</button>
+          {error && <p role="alert" className="ap-error">{error}</p>}
         </form>
       )}
 
-      {filtered.length === 0 ? (
-        <p style={{ margin: 0, color: "var(--muted)" }}>{customers.length === 0 ? "Henüz müşteri yok. İlk randevu alındığında ya da müşteri eklendiğinde burada görünür." : "Aramanızla eşleşen müşteri yok."}</p>
-      ) : (
-        <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
-          {filtered.map((c) => (
-            <article key={c.phone} style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 18, padding: 18, display: "grid", gap: 14 }}>
-              <header style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                {c.photo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={c.photo} alt="" width={48} height={48} style={{ width: 48, height: 48, borderRadius: 14, objectFit: "cover", flexShrink: 0 }} />
-                ) : (
-                  <div aria-hidden="true" style={{ width: 48, height: 48, borderRadius: 14, display: "grid", placeItems: "center", fontWeight: 800, color: "#fff", background: "linear-gradient(135deg, var(--plum-700), var(--accent))", flexShrink: 0 }}>{initial(c.name || "M")}</div>
-                )}
-                <div style={{ minWidth: 0 }}>
-                  <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name || "İsimsiz müşteri"}</strong>
-                  <span style={{ color: "var(--muted)", fontSize: ".86rem" }}>{phoneLabel(c.phone)}</span>
-                </div>
-              </header>
-              <div style={{ display: "grid", gap: 0, borderRadius: 14, background: "var(--subtle)", overflow: "hidden", fontSize: ".9rem" }}>
-                <Row l="Toplam randevu" v={`${c.total} randevu`} />
-                <Row l="Son randevu" v={fmtDate(c.lastStartsAt)} />
-                <Row l="Sonraki randevu" v={fmtDate(c.nextStartsAt)} />
-              </div>
-              <footer style={{ display: "flex", gap: 8 }}>
-                <button type="button" onClick={() => setOpenPhone(c.phone)} style={{ flex: 1, padding: "10px 12px", borderRadius: 12, border: "1px solid var(--line)", background: "transparent", color: "var(--text)", cursor: "pointer", fontWeight: 700 }}>Detayları gör</button>
-                <a href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener noreferrer" aria-label={`${c.name} WhatsApp`} style={{ width: 44, height: 44, borderRadius: 12, background: "#25d366", color: "#0B2E13", display: "grid", placeItems: "center", textDecoration: "none", fontWeight: 800 }}>W</a>
-              </footer>
-            </article>
+      <section className="cr-tool">
+        <div className="cr-tool__row">
+          <div className="cr-search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <input className="ap-input" type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Müşteri adı, telefon veya e-posta ara…" aria-label="Müşteri ara" />
+          </div>
+          <div className="ap-tabs" role="tablist" aria-label="Görünüm">
+            <button type="button" role="tab" className="ap-tab" aria-selected={view === "liste"} onClick={() => setView("liste")}>Liste</button>
+            <button type="button" role="tab" className="ap-tab" aria-selected={view === "kart"} onClick={() => setView("kart")}>Kartlar</button>
+          </div>
+          <select className="ap-input ap-pill" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sıralama">
+            <option value="son">Tarihe göre</option>
+            <option value="ad">Ada göre</option>
+            <option value="bakiye">Bakiyeye göre</option>
+          </select>
+        </div>
+        <nav className="cr-tabs" aria-label="Müşteri grupları">
+          {([["tumu", "Tümü"], ["yaklasan", "Yaklaşan randevu"], ["bakiye", "Bakiyesi olan"], ["sozlesme", "Sözleşmeli"], ["randevusuz", "Randevusuz"]] as Array<[Tab, string]>).map(([k, l]) => (
+            <button key={k} type="button" className="cr-tabs__btn" aria-pressed={tab === k} onClick={() => { setTab(k); setPage(1); }}>{l} ({counts[k]})</button>
           ))}
+        </nav>
+      </section>
+
+      {filtered.length === 0 ? (
+        <div className="cr-empty"><span className="db-empty__ico" aria-hidden="true"><Icon d={I.users} /></span><p>{customers.length === 0 ? "Henüz müşteri yok. İlk randevu alındığında ya da müşteri eklendiğinde burada görünür." : "Bu filtreyle eşleşen müşteri yok."}</p></div>
+      ) : view === "liste" ? (
+        <div className="cr-table" role="table" aria-label="Müşteriler">
+          <div className="cr-thead" role="row">
+            <span role="columnheader">Müşteri ve iletişim</span>
+            <span role="columnheader">Sıradaki randevu</span>
+            <span role="columnheader">Finansal durum</span>
+            <span role="columnheader">Durum ve işlemler</span>
+          </div>
+          {shown.map((c) => {
+            const st = status(c);
+            const pct = c.billedTl > 0 ? Math.min(100, Math.round((c.paidTl / c.billedTl) * 100)) : 0;
+            return (
+              <div key={c.phone} className="cr-row" role="row">
+                <div className="cr-cell cr-who" role="cell">
+                  {c.photo
+                    ? <img src={c.photo} alt="" width={44} height={44} className="cr-av cr-av--img" /> // eslint-disable-line @next/next/no-img-element
+                    : <span className="cr-av" aria-hidden="true">{initials(c.name)}</span>}
+                  <span className="cr-who__text">
+                    <button type="button" className="cr-name" onClick={() => setOpenPhone(c.phone)}>{c.name || "İsimsiz müşteri"}</button>
+                    <small>{phoneLabel(c.phone)}{c.email ? ` · ${c.email}` : ""}</small>
+                  </span>
+                </div>
+                <div className="cr-cell" role="cell">
+                  {c.nextStartsAt ? (
+                    <span className="cr-when"><strong>{DATE_FMT.format(new Date(c.nextStartsAt))}</strong><small>{c.nextService}</small></span>
+                  ) : <span className="cr-when"><strong className="is-muted">Planlı randevu yok</strong><small>{c.lastStartsAt ? `Son: ${DATE_FMT.format(new Date(c.lastStartsAt))}` : `${c.total} randevu`}</small></span>}
+                </div>
+                <div className="cr-cell" role="cell">
+                  {c.billedTl > 0 ? (
+                    <span className="cr-money">
+                      <span className="cr-money__top"><strong>{TL(c.billedTl)}</strong><small>Ödenen {TL(c.paidTl)} (%{pct})</small></span>
+                      <span className="cr-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
+                      <small className={c.balanceTl > 0 ? "is-due" : "is-ok"}>{c.balanceTl > 0 ? `Kalan ${TL(c.balanceTl)}` : "Borç bakiyesi yok"}</small>
+                    </span>
+                  ) : <span className="cr-money"><small className="is-ok">Açık bakiye yok</small>{c.lifetimeTl > 0 && <small>Toplam ödeme {TL(c.lifetimeTl)}</small>}</span>}
+                </div>
+                <div className="cr-cell cr-acts" role="cell">
+                  <span className={`cr-chip cr-chip--${st.tone}`}>{st.label}</span>
+                  <span className="cr-acts__row">
+                    <a className="ap-icon-btn ap-icon-btn--box" href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener noreferrer" aria-label={`${c.name} ile WhatsApp'tan yazış`} title="WhatsApp"><Icon d={I.msg} /></a>
+                    <Link className="ap-icon-btn ap-icon-btn--box" href={newAppt(c)} aria-label={`${c.name} için randevu oluştur`} title="Randevu oluştur"><Icon d={I.plus} /></Link>
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpenPhone(c.phone)}>Detay ›</button>
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="cr-cards">
+          {shown.map((c) => {
+            const st = status(c);
+            return (
+              <article key={c.phone} className="cr-card">
+                <header>
+                  <span className="cr-av" aria-hidden="true">{initials(c.name)}</span>
+                  <span className="cr-who__text"><strong>{c.name || "İsimsiz müşteri"}</strong><small>{phoneLabel(c.phone)}</small></span>
+                </header>
+                <span className={`cr-chip cr-chip--${st.tone}`}>{st.label}</span>
+                <dl>
+                  <div><dt>Sıradaki</dt><dd>{c.nextStartsAt ? `${DATE_FMT.format(new Date(c.nextStartsAt))} · ${c.nextService}` : "—"}</dd></div>
+                  <div><dt>Randevu</dt><dd>{c.total}</dd></div>
+                  <div><dt>Kalan</dt><dd className={c.balanceTl > 0 ? "is-due" : ""}>{TL(c.balanceTl)}</dd></div>
+                </dl>
+                <footer>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpenPhone(c.phone)}>Detayları gör</button>
+                  <Link className="ap-icon-btn ap-icon-btn--box" href={newAppt(c)} aria-label={`${c.name} için randevu oluştur`}><Icon d={I.plus} /></Link>
+                </footer>
+              </article>
+            );
+          })}
         </div>
       )}
 
-      {openPhone && (
-        <CustomerModal tenantId={tenantId} phone={openPhone} isOwner={isOwner} staffNames={staffNames} notes={notes} services={services} products={products} onClose={() => setOpenPhone(null)} />
+      {filtered.length > PAGE && (
+        <nav className="cr-pager" aria-label="Sayfalar">
+          <span>Toplam <strong>{filtered.length}</strong> kayıttan {(cur - 1) * PAGE + 1}–{Math.min(cur * PAGE, filtered.length)} arası</span>
+          <span className="cr-pager__btns">
+            <button type="button" className="ap-icon-btn ap-icon-btn--box" disabled={cur === 1} onClick={() => setPage(cur - 1)} aria-label="Önceki sayfa">‹</button>
+            {Array.from({ length: pages }, (_, i) => i + 1).filter((n) => n === 1 || n === pages || Math.abs(n - cur) <= 1).map((n, i, arr) => (
+              <span key={n} style={{ display: "contents" }}>
+                {i > 0 && n - arr[i - 1] > 1 && <span className="cr-pager__gap">…</span>}
+                <button type="button" className="ap-icon-btn ap-icon-btn--box" aria-current={n === cur ? "page" : undefined} onClick={() => setPage(n)}>{n}</button>
+              </span>
+            ))}
+            <button type="button" className="ap-icon-btn ap-icon-btn--box" disabled={cur === pages} onClick={() => setPage(cur + 1)} aria-label="Sonraki sayfa">›</button>
+          </span>
+        </nav>
       )}
-    </div>
-  );
-}
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ padding: 18, borderRadius: 18, border: "1px solid var(--line)", background: "var(--surface)", display: "grid", gap: 6 }}>
-      <span style={{ color: "var(--muted)", fontSize: ".78rem", letterSpacing: ".06em", textTransform: "uppercase", fontWeight: 700 }}>{label}</span>
-      <strong style={{ fontSize: "1.7rem" }}>{value}</strong>
-    </div>
-  );
-}
-
-function Row({ l, v }: { l: string; v: string }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 12px", borderBottom: "1px solid var(--line)" }}>
-      <span style={{ color: "var(--muted)" }}>{l}</span>
-      <span>{v}</span>
+      {openPhone && (
+        <CustomerModal tenantId={tenantId} phone={openPhone} isOwner={isOwner} staffNames={staffNames} notes={notes} services={services} products={products} onClose={() => { setOpenPhone(null); router.refresh(); }} />
+      )}
     </div>
   );
 }
