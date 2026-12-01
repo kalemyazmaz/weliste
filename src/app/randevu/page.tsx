@@ -133,7 +133,7 @@ export default async function RandevuIndex() {
               <h2 style={{ ...heading, color: "#fff" }}>{H.ctaTitle}</h2>
               <p style={{ margin: 0, lineHeight: 1.55, color: "rgba(255,255,255,0.88)", maxWidth: "52ch" }}>{H.ctaText}</p>
             </div>
-            <Link href="/kayit" className="fb-press" style={{ padding: "14px 22px", borderRadius: 12, background: "#FFFFFF", color: "#0E3A47", fontWeight: 800, textDecoration: "none", whiteSpace: "nowrap" }}>{H.ctaButton}</Link>
+            <Link href="/isletmeler" className="fb-press" style={{ padding: "14px 22px", borderRadius: 12, background: "#FFFFFF", color: "#0E3A47", fontWeight: 800, textDecoration: "none", whiteSpace: "nowrap" }}>{H.ctaButton}</Link>
           </div>
         </section>
 

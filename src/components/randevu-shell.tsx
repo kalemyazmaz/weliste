@@ -32,11 +32,11 @@ export async function RandevuHeader() {
             <Link key={l.href + l.label} href={l.href} className="btn btn--ghost btn--sm">{l.label}</Link>
           ))}
         </nav>
+        <Link href="/isletmeler" className="btn btn--primary btn--sm site-header__biz" style={{ flexShrink: 0 }}>İşletmeler için <span aria-hidden="true">→</span></Link>
         {user ? (
           <AccountMenu email={user.email} links={links} />
         ) : (
           <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-            <Link href="/kayit" className="btn btn--primary btn--sm">Kayıt ol</Link>
             <Link href="/giris" className="btn btn--ghost btn--sm">Giriş yap</Link>
             {h.ctaLabel && h.ctaHref && <Link href={h.ctaHref} className="btn btn--primary btn--sm">{h.ctaLabel}</Link>}
           </div>

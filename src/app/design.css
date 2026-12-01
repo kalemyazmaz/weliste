@@ -1996,3 +1996,10 @@ a.cd-contact:hover { border-color: var(--input-line); text-decoration: none; }
 .sl-cta .sl-ctas { justify-content: flex-start; }
 .sl-cta__btn { background: #EDEAE5; color: #0E3A47; }
 .sl-cta__ghost { border-color: rgba(237,234,229,.4) !important; color: #EDEAE5 !important; }
+.site-header__biz { margin-left: auto; white-space: nowrap; }
+@media (max-width: 520px) {
+  .site-header__inner { gap: 8px; }
+  .site-header__inner .brand { font-size: 1rem; }
+  .site-header__biz span { display: none; }
+  .site-header__inner .btn--sm { padding: 0 12px; }
+}
