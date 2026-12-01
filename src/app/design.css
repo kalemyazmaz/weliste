@@ -1345,3 +1345,43 @@ body { background: var(--bg); }
 .ks-cats__row b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ks-cats__total { grid-template-columns: 1fr auto; display: grid !important; padding-top: 10px; border-top: 1px solid var(--hairline); color: var(--muted); font-size: .88rem; }
 .ks-cats__total b { color: var(--text); }
+
+/* Stitch: Hizmetler & Paketler (sv-) */
+.sv { display: grid; gap: 18px; min-width: 0; }
+.sv-grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: stretch; }
+.sv-card { display: flex; flex-direction: column; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); }
+.sv-card.is-off { background: color-mix(in srgb, var(--subtle) 55%, var(--surface)); }
+.sv-card.is-off .sv-name, .sv-card.is-off .sv-feats { opacity: .6; }
+.sv-card__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.sv-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.sv-tag { padding: 4px 10px; border-radius: 999px; background: var(--subtle); color: var(--text); font-size: .76rem; font-weight: 700; }
+.sv-tag--star { background: var(--gold-100); color: var(--warn); }
+.sv-tag--mint { background: var(--ok-soft); color: var(--teal-ink); }
+.sv-switch { position: relative; flex: none; display: inline-block; width: 42px; height: 24px; cursor: pointer; }
+.sv-switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.sv-switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--input-line); transition: background .15s; pointer-events: none; }
+.sv-switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 999px; background: #fff; transition: transform .15s; }
+.sv-switch input:checked + span { background: #1F7A66; }
+.sv-switch input:checked + span::after { transform: translateX(18px); }
+.sv-switch input:focus-visible + span { box-shadow: var(--focus); }
+.sv-name { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 1.45rem; line-height: 1.2; letter-spacing: -0.01em; }
+.sv-feats { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; flex: 1; }
+.sv-feats li { display: flex; gap: 8px; font-size: .9rem; line-height: 1.4; }
+.sv-feats svg { flex: none; margin-top: 2px; color: var(--teal-ink); }
+.sv-empty { flex: 1; margin: 0; color: var(--muted); font-size: .88rem; }
+.sv-foot { display: grid; gap: 12px; margin: 4px -20px -20px; padding: 16px 20px 20px; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-card) var(--r-card); background: color-mix(in srgb, var(--subtle) 50%, var(--surface)); }
+.sv-price { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; }
+.sv-price strong { font-family: var(--font-display); font-weight: 600; font-size: 1.6rem; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.sv-price small { grid-column: 1; color: var(--muted); font-size: .82rem; }
+.sv-margin { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 10px; background: var(--ok-soft); color: var(--teal-ink); font-size: .8rem; font-weight: 800; }
+.sv-margin.is-low { background: var(--gold-100); color: var(--warn); }
+.sv-margin i { display: flex; align-items: flex-end; width: 8px; height: 18px; border-radius: 3px; background: color-mix(in srgb, currentColor 20%, transparent); overflow: hidden; }
+.sv-margin b { display: block; width: 100%; background: currentColor; }
+.sv-acts { display: flex; gap: 8px; }
+.sv-acts .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.sv-new { display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 320px; padding: 24px; border: 2px dashed var(--input-line); border-radius: var(--r-card); background: transparent; color: var(--text); font: inherit; text-align: center; cursor: pointer; }
+.sv-new:hover { border-color: var(--plum-700); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.sv-new span { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
+.sv-new strong { font-family: var(--font-display); font-weight: 500; font-size: 1.3rem; }
+.sv-new small { max-width: 30ch; color: var(--muted); }
+.sv-products { margin-top: 6px; }

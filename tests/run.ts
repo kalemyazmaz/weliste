@@ -1660,6 +1660,26 @@ test("kasa overview: balance by method, month figures, upcoming balances and exp
   assert.equal(o1.upcomingTotal, 350);
 });
 
+// ---------- Hizmet paketleri ----------
+test("service packages: features, cost, tag and active; inactive services cannot be booked or listed", async () => {
+  const { listServices, updateService } = await import("../src/lib/workspace");
+  const { getBookingPage } = await import("../src/lib/booking-public");
+  const { serviceId } = await seedBookable("sv-1", 0, true);
+  await updateService(db, "sv-1", serviceId, { name: "Saç kesimi", priceTl: 500, durationMin: 60, features: "Yıkama\nKesim\n\n Fön ", costTl: 150, tag: "Öne çıkan" }, "x");
+  let [svc] = await listServices(db, "sv-1");
+  assert.deepEqual(svc.features, ["Yıkama", "Kesim", "Fön"]);
+  assert.deepEqual([svc.costTl, svc.tag, svc.active], [150, "Öne çıkan", true]);
+  await updateService(db, "sv-1", serviceId, { name: "Saç kesimi", priceTl: 600, durationMin: 60 }, "x");
+  [svc] = await listServices(db, "sv-1");
+  assert.deepEqual([svc.priceTl, svc.costTl, svc.features.length], [600, 150, 3], "gönderilmeyen paket alanları korunur");
+  await updateService(db, "sv-1", serviceId, { name: "Saç kesimi", priceTl: 600, durationMin: 60, active: false }, "x");
+  await expectAppError(createAppointment(db, "sv-1", appt(serviceId, "10:00"), { publicBooking: true }), 422, "validation");
+  const page = await getBookingPage(db, "sv-1");
+  assert.equal(page?.services.length ?? 0, 0, "kapalı hizmet müşteri sayfasında görünmez");
+  await expectAppError(updateService(db, "sv-1", serviceId, { name: "Saç kesimi", priceTl: 600, durationMin: 60, features: Array.from({ length: 13 }, (_, i) => `m${i}`) }, "x"), 422, "validation");
+  await expectAppError(updateService(db, "sv-1", serviceId, { name: "Saç kesimi", priceTl: 600, durationMin: 60, costTl: -5 }, "x"), 422, "validation");
+});
+
 async function main() {
   await setup();
   let failed = 0;

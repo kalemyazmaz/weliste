@@ -11,7 +11,7 @@ import { isVenueMenu } from "./venue-catalog";
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 // ---------- Hizmetler ----------
-export interface ServiceRow { id: string; name: string; priceTl: number; durationMin: number; guestCount: number | null; menu: string | null }
+export interface ServiceRow { id: string; name: string; priceTl: number; durationMin: number; guestCount: number | null; menu: string | null; features: string[]; costTl: number; tag: string; active: boolean }
 
 // Düğün salonu hizmetinde kişi sayısı ve menü zorunludur; diğer sektörlerde bu alanlar kullanılmaz.
 function venueFields(sector: string | null | undefined, b: Record<string, unknown>, bad: string[]): { guestCount: number | null; menu: string | null } {
@@ -24,9 +24,24 @@ function venueFields(sector: string | null | undefined, b: Record<string, unknow
 
 export async function listServices(db: Db, tenantId: string): Promise<ServiceRow[]> {
   return withTenant(db, tenantId, async (tx) => {
-    const r = await tx.query("SELECT id, name, price_tl::text AS price_tl, duration_min, guest_count, menu FROM services ORDER BY created_at");
-    return r.rows.map((x) => ({ id: String(x.id), name: String(x.name), priceTl: Number(x.price_tl), durationMin: Number(x.duration_min), guestCount: x.guest_count === null ? null : Number(x.guest_count), menu: x.menu ? String(x.menu) : null }));
+    const r = await tx.query("SELECT id, name, price_tl::text AS price_tl, duration_min, guest_count, menu, features, cost_tl::text AS cost_tl, tag, active FROM services ORDER BY created_at");
+    return r.rows.map((x) => ({
+      id: String(x.id), name: String(x.name), priceTl: Number(x.price_tl), durationMin: Number(x.duration_min), guestCount: x.guest_count === null ? null : Number(x.guest_count), menu: x.menu ? String(x.menu) : null,
+      features: String(x.features ?? "").split("\n").map((l) => l.trim()).filter(Boolean), costTl: Number(x.cost_tl ?? 0), tag: String(x.tag ?? ""), active: x.active !== false,
+    }));
   });
+}
+
+// Paket ayrıntıları: kapsam maddeleri (satır başına bir madde, en fazla 12), tahmini maliyet, kısa etiket, satış durumu.
+function packageFields(b: Record<string, unknown>, bad: string[]): { features: string; costTl: number; tag: string; active: boolean } {
+  const lines = (Array.isArray(b.features) ? b.features.map(String) : typeof b.features === "string" ? b.features.split("\n") : [])
+    .map((l) => l.trim().slice(0, 120)).filter(Boolean);
+  if (lines.length > 12) bad.push("features");
+  const cost = b.costTl === undefined || b.costTl === "" || b.costTl === null ? 0 : Number(b.costTl);
+  if (!Number.isFinite(cost) || cost < 0 || cost > 1e9) bad.push("costTl");
+  const tag = typeof b.tag === "string" ? b.tag.trim() : "";
+  if (tag.length > 30) bad.push("tag");
+  return { features: lines.slice(0, 12).join("\n"), costTl: cost, tag, active: b.active !== false && b.active !== "false" };
 }
 
 export async function addService(db: Db, tenantId: string, raw: unknown, actor?: string): Promise<void> {
@@ -40,10 +55,11 @@ export async function addService(db: Db, tenantId: string, raw: unknown, actor?:
   if (!Number.isInteger(duration) || duration < 1 || duration > 720) bad.push("durationMin");
   const tenant = await getTenant(db, tenantId);
   const venue = venueFields(tenant?.sector, b, bad);
+  const pkg = packageFields(b, bad);
   if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
     const id = randomUUID();
-    await tx.query("INSERT INTO services (id, tenant_id, name, price_tl, duration_min, guest_count, menu) VALUES ($1, $2, $3, $4, $5, $6, $7)", [id, tenantId, name, price, duration, venue.guestCount, venue.menu]);
+    await tx.query("INSERT INTO services (id, tenant_id, name, price_tl, duration_min, guest_count, menu, features, cost_tl, tag, active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)", [id, tenantId, name, price, duration, venue.guestCount, venue.menu, pkg.features, pkg.costTl, pkg.tag, pkg.active]);
     await audit(tx, tenantId, actor, "service.add", id, { name });
   });
 }
@@ -59,9 +75,17 @@ export async function updateService(db: Db, tenantId: string, id: string, raw: u
   if (!Number.isInteger(duration) || duration < 1 || duration > 720) bad.push("durationMin");
   const tenant = await getTenant(db, tenantId);
   const venue = venueFields(tenant?.sector, b, bad);
+  const pkg = packageFields(b, bad);
   if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
-    const r = await tx.query("UPDATE services SET name = $2, price_tl = $3, duration_min = $4, guest_count = $5, menu = $6 WHERE id = $1 RETURNING id", [id, name, price, duration, venue.guestCount, venue.menu]);
+    // Gönderilmeyen paket alanları korunur (eski istemciler yalnızca ad/süre/fiyat gönderir).
+    const r = await tx.query(
+      `UPDATE services SET name = $2, price_tl = $3, duration_min = $4, guest_count = $5, menu = $6,
+         features = CASE WHEN $7 THEN $8 ELSE features END, cost_tl = CASE WHEN $9 THEN $10 ELSE cost_tl END,
+         tag = CASE WHEN $11 THEN $12 ELSE tag END, active = CASE WHEN $13 THEN $14 ELSE active END
+       WHERE id = $1 RETURNING id`,
+      [id, name, price, duration, venue.guestCount, venue.menu, b.features !== undefined, pkg.features, b.costTl !== undefined, pkg.costTl, b.tag !== undefined, pkg.tag, b.active !== undefined, pkg.active],
+    );
     if (!r.rows.length) throw new AppError(404, "not_found");
     await audit(tx, tenantId, actor, "service.update", id, { name });
   });

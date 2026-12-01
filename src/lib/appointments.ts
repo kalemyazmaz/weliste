@@ -178,7 +178,7 @@ async function loadProfile(tx: Queryable, tenantId: string, requirePublished: bo
 }
 
 async function loadService(tx: Queryable, id: string): Promise<ServiceRef> {
-  const r = await tx.query("SELECT id, name, duration_min, price_tl::text AS price FROM services WHERE id = $1", [id]);
+  const r = await tx.query("SELECT id, name, duration_min, price_tl::text AS price FROM services WHERE id = $1 AND active", [id]);
   const row = r.rows[0];
   if (!row) throw new AppError(422, "validation", ["serviceId"]);
   return { id: String(row.id), name: String(row.name), durationMin: Number(row.duration_min), priceTl: Number(row.price) };

@@ -300,7 +300,7 @@ export async function importRows(db: Db, tenantId: string, type: ImportType, row
 
   // randevular
   const lookups = await withTenant(db, tenantId, async (tx) => ({
-    services: (await tx.query<{ id: string; name: string }>("SELECT id, name FROM services")).rows,
+    services: (await tx.query<{ id: string; name: string }>("SELECT id, name FROM services WHERE active")).rows,
     staff: (await tx.query<{ id: string; name: string }>("SELECT id, name FROM staff WHERE active")).rows,
   }));
   for (const { row, raw } of rows) {

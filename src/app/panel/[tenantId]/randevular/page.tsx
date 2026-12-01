@@ -126,7 +126,7 @@ export default async function AppointmentsPage({ params, searchParams }: { param
             rangeFrom={range.from}
             rangeTo={range.to}
             items={items}
-            services={services.map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, priceTl: s.priceTl }))}
+            services={services.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, priceTl: s.priceTl }))}
             staff={staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
             products={products}
             customers={customers.map((c) => ({ phone: c.phone, name: c.name }))}

@@ -166,7 +166,7 @@ export async function getPublicBusinessPage(db: Db, tenantId: string): Promise<P
     const row = p.rows[0];
     if (!row || !row.published) return null;
     const g = await tx.query<{ data: string }>("SELECT data FROM profile_photos ORDER BY created_at");
-    const s = await tx.query<Record<string, unknown>>("SELECT id, name, price_tl::text AS price, duration_min FROM services ORDER BY created_at");
+    const s = await tx.query<Record<string, unknown>>("SELECT id, name, price_tl::text AS price, duration_min FROM services WHERE active ORDER BY created_at");
     const avg = await tx.query<{ a: string | null; n: number }>("SELECT avg(rating)::text AS a, count(*)::int AS n FROM reviews WHERE status = 'shown'");
     const bd = await tx.query<{ rating: number; n: number }>("SELECT rating, count(*)::int AS n FROM reviews WHERE status = 'shown' GROUP BY rating");
     const rv = await tx.query<Record<string, unknown>>("SELECT id, customer_name, rating, body, created_at FROM reviews WHERE status = 'shown' ORDER BY created_at DESC LIMIT 20");

@@ -39,10 +39,11 @@ export default async function ServicesPage({ params }: { params: Promise<{ tenan
       role={role}
       publicHref={`/randevu/${tenant.sector}/${tenantId}`}
       title="Hizmetler"
+      hideTitle
     >
       <ServiceCards tenantId={tenantId} services={services} isOwner={role === "owner"} sector={tenant.sector} />
-      {modules.products && <section style={{ display: "grid", gap: 14, marginTop: 8 }}>
-        <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Ürünler</h2>
+      {modules.products && <section className="ks-card sv-products">
+        <header className="ks-card__head"><div><p className="ap-eyebrow"><i aria-hidden="true" />Satış artırıcı ek ürünler</p><h2>Ek ürünler ve opsiyonlar</h2><p>Randevuya veya satışa tek tıkla eklenebilen ürünler.</p></div></header>
         <ProductCards tenantId={tenantId} products={products} isOwner={role === "owner"} />
       </section>}
     </PanelShell>

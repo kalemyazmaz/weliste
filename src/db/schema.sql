@@ -777,3 +777,10 @@ DO $$ BEGIN
     GRANT SELECT, INSERT, UPDATE, DELETE ON studio_notes TO organiza_app;
   END IF;
 END $$;
+
+-- Hizmet paketi ayrıntıları (Stitch "Hizmetler & Paket Yönetimi"): kapsam maddeleri, tahmini maliyet, etiket, satışta mı.
+-- Satışta olmayan hizmet müşteri sayfasında ve yeni randevuda görünmez; geçmiş kayıtlar korunur.
+ALTER TABLE services ADD COLUMN IF NOT EXISTS features text NOT NULL DEFAULT '' CHECK (char_length(features) <= 1500);
+ALTER TABLE services ADD COLUMN IF NOT EXISTS cost_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (cost_tl >= 0);
+ALTER TABLE services ADD COLUMN IF NOT EXISTS tag text NOT NULL DEFAULT '' CHECK (char_length(tag) <= 30);
+ALTER TABLE services ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;

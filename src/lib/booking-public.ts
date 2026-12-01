@@ -63,7 +63,7 @@ export async function getBookingPage(db: Db, tenantId: string): Promise<BookingP
     const p = await tx.query<Record<string, unknown>>("SELECT published, description FROM tenant_profiles WHERE tenant_id = $1", [tenantId]);
     if (!p.rows[0] || !p.rows[0].published) return null;
     const services = await tx.query<Record<string, unknown>>(
-      "SELECT id, name, price_tl::text AS price_tl, duration_min, guest_count, menu FROM services ORDER BY created_at",
+      "SELECT id, name, price_tl::text AS price_tl, duration_min, guest_count, menu FROM services WHERE active ORDER BY created_at",
     );
     const staff = await tx.query<Record<string, unknown>>("SELECT id, name, role FROM staff ORDER BY created_at");
     return {
@@ -98,7 +98,7 @@ export async function toSectorCards(db: Db, listings: Array<{ tenantId: string; 
     listings.map((l) =>
       withTenant(db, l.tenantId, async (tx) => {
         const p = await tx.query<{ logo: string | null; cover: string | null }>("SELECT logo, cover FROM tenant_profiles");
-        const s = await tx.query<{ name: string; price: string }>("SELECT name, price_tl::text AS price FROM services ORDER BY created_at");
+        const s = await tx.query<{ name: string; price: string }>("SELECT name, price_tl::text AS price FROM services WHERE active ORDER BY created_at");
         const prices = s.rows.map((x) => Number(x.price)).filter((x) => x > 0);
         return {
           tenantId: l.tenantId, name: l.name, city: l.city, description: l.description, sector: l.sector,
