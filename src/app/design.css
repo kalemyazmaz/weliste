@@ -1862,3 +1862,23 @@ a.cd-contact:hover { border-color: var(--input-line); text-decoration: none; }
 .ae-h1 { margin: 0; font-size: inherit; }
 .ae-spread-actions .btn, .ae-nav .btn, .ae-share .btn, .av-nav .btn, .av-row .btn { min-height: 40px; padding: 0 16px; font-size: .9rem; }
 .ae-spread { box-shadow: 0 0 0 1px var(--line); }
+
+/* Teslim: müşteri favorileri ve kare notları */
+.pv-tabs { flex-wrap: wrap; }
+.pv-card figcaption { flex-wrap: wrap; }
+.pv-card figcaption .pv-acts { display: flex; gap: 6px; margin-left: auto; font-weight: 400; letter-spacing: 0; }
+.pv-fav, .pv-note-btn { min-width: 40px; min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
+.pv-fav { font-size: 1.1rem; line-height: 1; }
+.pv-fav.is-on { border-color: #B4233A; background: #FCEBEE; color: #B4233A; }
+.pv-note-btn.is-on { border-color: #0E3A47; background: #E6EEF1; color: #0E3A47; }
+.pv-fav:disabled, .pv-note-btn:disabled { opacity: .55; cursor: default; }
+.pv-note { display: block; width: calc(100% - 32px); margin: 0 16px 14px; padding: 8px 10px; border: 1px solid var(--input-line); border-radius: var(--r-ctl); background: var(--surface); color: var(--text); font: inherit; font-size: .9rem; resize: vertical; }
+.pv-note-text { margin: 0 16px 14px; color: var(--muted); font-size: .86rem; font-style: italic; }
+.dv-fav { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: 999px; background: #FCEBEE; color: #B4233A; font-size: .72rem; font-weight: 800; }
+.dv-photos figure.has-note { aspect-ratio: auto; }
+.dv-photos figure.has-note img { aspect-ratio: 1; height: auto; }
+.dv-note { margin: 0; padding: 6px 8px; background: var(--subtle); color: var(--text); font-size: .76rem; line-height: 1.35; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pv-fav.is-on { background: #3A1A20; color: #F4A3B1; border-color: #F4A3B1; } :root:not([data-theme="light"]) .pv-note-btn.is-on { background: #1E2F35; color: #A5CDDD; border-color: #A5CDDD; } }
+:root[data-theme="dark"] .pv-fav.is-on { background: #3A1A20; color: #F4A3B1; border-color: #F4A3B1; }
+:root[data-theme="dark"] .pv-note-btn.is-on { background: #1E2F35; color: #A5CDDD; border-color: #A5CDDD; }
+.dv-photos figure.has-note .dv-sel { bottom: auto; top: 32px; }

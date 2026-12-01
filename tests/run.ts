@@ -1003,7 +1003,18 @@ test("photo delivery: limit, expiry, token scope and single submission", async (
   await expectAppError(dl.submitDeliverySelection(db, "dl-1", token, { photoIds: [a, b, a] }), 422, "validation");
   const pickThree = (await dl.getPublicDelivery(db, "dl-1", token)).photos.map((x) => x.id);
   await expectAppError(dl.submitDeliverySelection(db, "dl-1", token, { photoIds: pickThree }), 422, "validation");
-  await dl.submitDeliverySelection(db, "dl-1", token, { photoIds: [a, b] });
+  await dl.submitDeliverySelection(db, "dl-1", token, { photoIds: [a, b], favorites: [b, "yok", b], notes: { [a]: "  rötuş: arka plan  ", yok: "x", [b]: "   " } });
+  {
+    const pub = await dl.getPublicDelivery(db, "dl-1", token);
+    const pa = pub.photos.find((p) => p.id === a)!, pb = pub.photos.find((p) => p.id === b)!;
+    assert.equal(pa.note, "rötuş: arka plan", "not kırpılarak kaydedilir");
+    assert.equal(pa.favorite, false);
+    assert.equal(pb.favorite, true, "favori seçim sınırından bağımsız");
+    assert.equal(pb.note, "", "boş not kaydedilmez");
+    const sum = (await dl.listDeliverySessions(db, "dl-1")).find((x) => x.token === token)!;
+    assert.equal(sum.favoriteCount, 1);
+    assert.equal(sum.noteCount, 1);
+  }
   const after = await dl.getPublicDelivery(db, "dl-1", token);
   assert.equal(after.submitted, true);
   assert.equal(after.photos.filter((x) => x.selected).length, 2);

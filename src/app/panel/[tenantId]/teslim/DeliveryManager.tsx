@@ -4,7 +4,7 @@ import { useState } from "react";
 import { resizeToDataUrl } from "@/components/image-field";
 import type { DeliverySummary } from "@/lib/delivery";
 
-interface DeliveryPhoto { id: string; data: string; selected: boolean }
+interface DeliveryPhoto { id: string; data: string; selected: boolean; favorite: boolean; note: string }
 
 
 
@@ -166,7 +166,7 @@ export function DeliveryManager({ tenantId, initialSessions }: { tenantId: strin
                 <div className="dv-body">
                   <strong>{s.title}</strong>
                   <small>{s.clientName || "Müşteri adı yok"}</small>
-                  <div className="dv-prog"><span>Seçilen: <b>{s.selectedCount} / {s.photoLimit} kare</b></span><b>%{pct}</b></div>
+                  <div className="dv-prog"><span>Seçilen: <b>{s.selectedCount} / {s.photoLimit} kare</b>{s.favoriteCount ? ` · ♥ ${s.favoriteCount}` : ""}{s.noteCount ? ` · ${s.noteCount} not` : ""}</span><b>%{pct}</b></div>
                   <span className="cr-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
                   <small className="dv-meta">{s.photoCount} yüklenen kare · {archived(s) ? "Kapalı" : `Son gün ${new Date(s.expiresAt).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })}`}</small>
                   <div className="dv-acts">
@@ -231,7 +231,7 @@ export function DeliveryManager({ tenantId, initialSessions }: { tenantId: strin
                 </section>
                 <section className="dr-sec">
                   <div className="dv-photos-head">
-                    <h3 className="dr-sec__title">Fotoğraflar <small>{photos.length} kare · {photos.filter((p) => p.selected).length}/{current.photoLimit} seçildi</small></h3>
+                    <h3 className="dr-sec__title">Fotoğraflar <small>{photos.length} kare · {photos.filter((p) => p.selected).length}/{current.photoLimit} seçildi · {photos.filter((p) => p.favorite).length} favori · {photos.filter((p) => p.note).length} not</small></h3>
                     <div className="ap-tabs" role="tablist">
                       <button type="button" role="tab" className="ap-tab" aria-selected={!showSel} onClick={() => setShowSel(false)}>Tümü</button>
                       <button type="button" role="tab" className="ap-tab" aria-selected={showSel} onClick={() => setShowSel(true)}>Seçilenler</button>
@@ -244,9 +244,11 @@ export function DeliveryManager({ tenantId, initialSessions }: { tenantId: strin
                   {shownPhotos.length === 0 ? <p className="ca-muted">{showSel ? "Müşteri henüz seçim yapmadı." : "Henüz fotoğraf yok."}</p> : (
                     <div className="dv-photos">
                       {shownPhotos.map((p, i) => (
-                        <figure key={p.id} className={p.selected ? "is-sel" : ""}>
+                        <figure key={p.id} className={`${p.selected ? "is-sel" : ""}${p.note ? " has-note" : ""}`}>
                           <img src={p.data} alt={`Fotoğraf ${i + 1}`} /> {/* eslint-disable-line @next/next/no-img-element */}
                           {p.selected && <span className="dv-sel">✓ Seçildi</span>}
+                          {p.favorite && <span className="dv-fav">♥ Favori</span>}
+                          {p.note && <p className="dv-note"><b>Müşteri notu:</b> {p.note}</p>}
                           <button type="button" aria-label="Fotoğrafı sil" disabled={busy || current.closed} onClick={() => removePhoto(p.id)}>✕</button>
                         </figure>
                       ))}

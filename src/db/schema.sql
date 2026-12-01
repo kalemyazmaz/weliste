@@ -407,6 +407,9 @@ CREATE TABLE IF NOT EXISTS delivery_photos (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS delivery_photos_session ON delivery_photos (session_id, created_at);
+-- Müşterinin kare bazında favorisi ve notu (rötuş isteği vb.); seçim sınırına sayılmaz.
+ALTER TABLE delivery_photos ADD COLUMN IF NOT EXISTS favorite boolean NOT NULL DEFAULT false;
+ALTER TABLE delivery_photos ADD COLUMN IF NOT EXISTS client_note text NOT NULL DEFAULT '' CHECK (char_length(client_note) <= 300);
 ALTER TABLE delivery_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_sessions FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON delivery_sessions;
