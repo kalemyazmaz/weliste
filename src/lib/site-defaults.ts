@@ -40,8 +40,9 @@ export const DEFAULTS: { home: HomeContent; header: HeaderContent; footer: Foote
     credit: "",
   },
   theme: {
-    light: { primary: "#134455", accent: "#134455", bg: "#E9E8E3", surface: "#FFFFFF", text: "#252829", muted: "#4F5557" },
-    dark: { primary: "#2F6A7D", accent: "#8DBFCD", bg: "#252829", surface: "#2E3335", text: "#E9E8E3", muted: "#B3B7B3" },
+    // "Warm Architectural Editorial" (Stitch): kum taşı zemin, porselen beyaz kartlar, derin petrol birincil renk.
+    light: { primary: "#0E3A47", accent: "#0E3A47", bg: "#EDEAE5", surface: "#FFFFFF", text: "#1C1C19", muted: "#475569" },
+    dark: { primary: "#1F5868", accent: "#A5CDDD", bg: "#141A1C", surface: "#1E2629", text: "#F3F0EB", muted: "#B4BCBF" },
     displayFont: "Fraunces", sansFont: "Inter Tight", buttonRadius: "pill", defaultMode: "system",
   },
 };

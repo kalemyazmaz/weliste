@@ -12,10 +12,12 @@ import { LogoutButton } from "@/components/logout-button";
 import { PanelIcon } from "@/components/panel-icons";
 import { PanelNav, type NavGroup, type NavItem } from "@/components/panel-nav";
 
+const APP_VERSION = "1.0";
+
 type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar";
 
 // İşletme paneli çerçevesi: masaüstünde sol menü, mobilde üst çubuk ve alt gezinme.
-export async function PanelShell({ tenantId, tenantName, sectorLabel, current, publicHref, role, modules, title, children }: {
+export async function PanelShell({ tenantId, tenantName, sectorLabel, current, publicHref, role, modules, title, hideTitle, children }: {
   tenantId: string;
   tenantName: string;
   sectorLabel: string | null;
@@ -24,6 +26,7 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
   role?: string;
   modules?: Record<string, boolean>;
   title: string;
+  hideTitle?: boolean;
   children: React.ReactNode;
 }) {
   const isOwner = role === "owner";
@@ -82,11 +85,17 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
   return (
     <div className="pn-app">
       <aside className="pn-side" aria-label="Panel menüsü">
-        <Link className="brand" href="/randevu" style={{ padding: "4px 8px 12px" }}><BrandMark />Weliste</Link>
-        <div className="pn-tenant">
-          <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tenantName}</strong>
-          <span style={{ color: "var(--muted)", fontSize: ".82rem" }}>{sectorLabel ?? "Randevu"}</span>
-        </div>
+        <Link className="pn-brand" href="/randevu">
+          <span className="pn-brand__mark"><BrandMark size={22} /></span>
+          <span className="pn-brand__text"><strong>Weliste</strong><small>İşletme yönetimi</small></span>
+        </Link>
+        <Link className="pn-tenant" href={`/panel/${tenantId}/isletme-profili`} title="İşletme profili">
+          <span className="pn-tenant__avatar" aria-hidden="true">{tenantName.trim().charAt(0).toLocaleUpperCase("tr-TR") || "W"}</span>
+          <span className="pn-tenant__text">
+            <strong>{tenantName}</strong>
+            <span>{sectorLabel ?? "Randevu"}</span>
+          </span>
+        </Link>
         <nav style={{ display: "grid", gap: 14 }}>
           {groups.map((g) => (
             <section key={g.title}>
@@ -101,14 +110,18 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
             </section>
           ))}
         </nav>
-        <div style={{ marginTop: "auto" }}><LogoutButton /></div>
+        <div className="pn-foot"><LogoutButton /><span className="pn-version">v{APP_VERSION}</span></div>
       </aside>
 
       <div className="pn-content">
         <header className="pn-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
             <Link className="brand pn-m-only" href="/randevu"><BrandMark size={24} />Weliste</Link>
-            <span style={{ color: "var(--muted)", fontSize: ".82rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{tenantName}</span>
+            <nav className="pn-crumb" aria-label="Konum">
+              <Link href={`/panel/${tenantId}`}>{tenantName}</Link>
+              <span aria-hidden="true">/</span>
+              <strong aria-current="page">{title}</strong>
+            </nav>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
             <NotificationBell tenantId={tenantId} />
@@ -116,7 +129,7 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
           </div>
         </header>
         <main id="icerik" className="pn-main">
-          <h1 style={{ margin: 0 }}>{title}</h1>
+          {!hideTitle && <h1 style={{ margin: 0 }}>{title}</h1>}
           {children}
         </main>
       </div>

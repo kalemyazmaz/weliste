@@ -43,6 +43,8 @@ interface Props {
   customers: Array<{ phone: string; name: string }>;
   dayHours: Array<{ open: number; close: number } | null>;
   ownStaffOnly: boolean;
+  week: { from: string; to: string; today: number; total: number; occupancy: number | null };
+  todayFlow: CalAppt[];
   initialPhone?: string;
   initialName?: string;
 }
@@ -109,6 +111,34 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
   );
 }
 
+// Sağdan açılan çekmece: üst başlık, kaydırılan içerik, altta sabit işlem çubuğu.
+function Drawer({ eyebrow, subtitle, title, desc, onClose, children }: { eyebrow: string; subtitle?: string; title: string; desc?: string; onClose: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    ref.current?.querySelector<HTMLElement>(".dr-body input, .dr-body select, .dr-body button")?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; prev?.focus(); };
+  }, [onClose]);
+  return (
+    <div className="dr-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={ref} className="dr" role="dialog" aria-modal="true" aria-label={title}>
+        <header className="dr-head">
+          <div>
+            <p className="dr-eyebrow"><span>{eyebrow}</span>{subtitle}</p>
+            <h2>{title}</h2>
+            {desc && <p className="dr-desc">{desc}</p>}
+          </div>
+          <button type="button" className="ap-icon-btn" onClick={onClose} aria-label="Kapat"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+        </header>
+        <div className="dr-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export function AppointmentCalendar(p: Props) {
   const router = useRouter();
   const base = `/panel/${p.tenantId}/randevular`;
@@ -116,6 +146,7 @@ export function AppointmentCalendar(p: Props) {
   const [q, setQ] = useState("");
   const [staffFilter, setStaffFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<"" | Status>("");
+  const [serviceFilter, setServiceFilter] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState<{ date: string; time?: string } | null>(p.initialPhone || p.initialName ? { date: p.day } : null);
 
@@ -124,9 +155,10 @@ export function AppointmentCalendar(p: Props) {
     const digits = q.replace(/\D/g, "");
     return p.items.filter((a) =>
       (!staffFilter || a.staffId === staffFilter) &&
+      (!serviceFilter || a.serviceName === serviceFilter) &&
       (!statusFilter || a.status === statusFilter) &&
       (!needle || a.customerName.toLocaleLowerCase("tr-TR").includes(needle) || a.serviceName.toLocaleLowerCase("tr-TR").includes(needle) || (digits.length >= 3 && a.customerPhone.includes(digits))));
-  }, [p.items, q, staffFilter, statusFilter]);
+  }, [p.items, q, staffFilter, statusFilter, serviceFilter]);
   const byDay = useMemo(() => {
     const m = new Map<string, CalAppt[]>();
     for (const a of shown) { const k = dayOf(a.startsAt); m.set(k, [...(m.get(k) ?? []), a]); }
@@ -147,53 +179,127 @@ export function AppointmentCalendar(p: Props) {
   const title = p.view === "gun" ? F_LONG.format(noon(p.day))
     : p.view === "ay" ? F_MONTH.format(noon(p.day))
     : `${F_SHORT.format(noon(p.rangeFrom))} – ${F_SHORT.format(noon(addDays(p.rangeTo, -1)))}`;
-  const open = p.items.find((a) => a.id === openId) ?? null;
+  const open = p.items.find((a) => a.id === openId) ?? p.todayFlow.find((a) => a.id === openId) ?? null;
   const newAt = (date: string, time?: string) => setCreating({ date: date < p.today ? p.today : date, time });
+
+  const serviceNames = [...new Set(p.services.map((x) => x.name))];
+  const eyebrow = { gun: "Günlük planlama", hafta: "Haftalık planlama", ay: "Aylık planlama", liste: "Randevu listesi" }[p.view];
+  const flow = p.todayFlow.filter((a) => a.status === "onaylandi");
 
   return (
     <div className="ap">
-      <div className="ap-bar">
-        <div className="ap-bar__nav">
-          <Link className="ap-btn" href={href(p.view, p.today)}>Bugün</Link>
-          <div className="ap-seg">
-            <Link className="ap-icon-btn" href={href(p.view, prev)} aria-label="Önceki">‹</Link>
-            <Link className="ap-icon-btn" href={href(p.view, next)} aria-label="Sonraki">›</Link>
-          </div>
-          <strong className="ap-bar__title">{title}</strong>
+      <header className="ap-head">
+        <div className="ap-head__text">
+          <p className="ap-eyebrow"><span>{eyebrow}</span><i aria-hidden="true" />{totals.count} randevu gösteriliyor</p>
+          <h1 className="ap-title">Randevular &amp; Takvim</h1>
         </div>
-        <div className="ap-bar__right">
+        <div className="ap-head__actions">
+          <Link className="ap-sync" href={`/panel/${p.tenantId}/ayarlar#takvim`}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2M3 12A9 9 0 0 1 18.5 5.8M18 2v4h-4M6 22v-4h4" /></svg>
+            <span>Takvim senkronizasyonu</span><small>Google / Apple</small>
+          </Link>
+          <button type="button" className="btn btn--primary ap-new" onClick={() => newAt(p.view === "gun" ? p.day : p.today)}>+ Yeni randevu oluştur</button>
+        </div>
+      </header>
+
+      <section className="ap-hero" aria-label="Haftalık özet">
+        <div className="ap-hero__main">
+          <p className="ap-hero__eyebrow">{F_SHORT.format(noon(p.week.from))} – {F_SHORT.format(noon(addDays(p.week.to, -1)))} · Haftalık durum özeti</p>
+          <p className="ap-hero__title">{p.week.total > 0
+            ? <>Bu hafta toplam <em>{p.week.total} randevu</em> planlandı{flow.length ? <>; bugün <strong>{flow.length} randevu</strong> sizi bekliyor.</> : "."}</>
+            : <>Bu hafta henüz randevu yok. Yeni randevularla takviminizi doldurun.</>}</p>
+          <div className="ap-hero__actions">
+            <Link className="db-btn db-btn--light" href={href("gun", p.today)}>Bugünün akışı</Link>
+            <Link className="db-btn db-btn--ghost" href={href("hafta", p.today)}>Bu haftayı göster</Link>
+            <Link className="db-btn db-btn--ghost" href={`/panel/${p.tenantId}/raporlar?donem=hafta`}>Haftalık rapor</Link>
+          </div>
+        </div>
+        <dl className="ap-hero__stats">
+          <div><dt>Bugün</dt><dd>{p.week.today}</dd><span>randevu</span></div>
+          <div><dt>Bu hafta</dt><dd>{p.week.total}</dd><span>toplam</span></div>
+          <div><dt>Doluluk</dt><dd>{p.week.occupancy === null ? "—" : `%${Math.round(p.week.occupancy * 100)}`}</dd><span>kapasite</span></div>
+        </dl>
+      </section>
+
+      <div className="ap-tool">
+        <div className="ap-tool__row">
           <div className="ap-tabs" role="tablist" aria-label="Görünüm">
-            {(["gun", "hafta", "ay", "liste"] as View[]).map((v) => (
+            {(["ay", "hafta", "gun", "liste"] as View[]).map((v) => (
               <Link key={v} role="tab" aria-selected={p.view === v} className="ap-tab" href={href(v, p.day)}>{{ gun: "Gün", hafta: "Hafta", ay: "Ay", liste: "Liste" }[v]}</Link>
             ))}
           </div>
-          <button type="button" className="btn btn--primary btn--sm" onClick={() => newAt(p.view === "gun" ? p.day : p.today)}>+ Yeni randevu</button>
+          <div className="ap-tool__filters">
+            <select className="ap-input ap-pill" value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)} aria-label="Hizmet">
+              <option value="">Tüm hizmetler ({serviceNames.length})</option>
+              {serviceNames.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            {!p.ownStaffOnly && p.staff.length > 0 && (
+              <select className="ap-input ap-pill" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} aria-label="Personel">
+                <option value="">Tüm ekip ({p.staff.length})</option>
+                {p.staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            )}
+            <select className="ap-input ap-pill" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | Status)} aria-label="Durum">
+              <option value="">Durum: Tümü</option>
+              {(Object.keys(STATUS) as Status[]).map((x) => <option key={x} value={x}>{STATUS[x]}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="ap-tool__row">
+          <div className="ap-bar__nav">
+            <Link className="ap-icon-btn ap-icon-btn--box" href={href(p.view, prev)} aria-label="Önceki">‹</Link>
+            <Link className="ap-btn" href={href(p.view, p.today)}>Bugün</Link>
+            <Link className="ap-icon-btn ap-icon-btn--box" href={href(p.view, next)} aria-label="Sonraki">›</Link>
+            <strong className="ap-bar__title">{title}</strong>
+          </div>
+          <div className="ap-tool__search">
+            <input className="ap-input" type="search" placeholder="Ad, hizmet veya telefon ara…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Randevu ara" />
+            <p className="ap-sum"><strong>{TL(totals.total)}</strong> tutar{totals.balance > 0 && <> · <strong>{TL(totals.balance)}</strong> kalan</>}</p>
+          </div>
         </div>
       </div>
 
-      <div className="ap-filters">
-        <input className="ap-input" type="search" placeholder="Ad, hizmet veya telefon ara…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Randevu ara" />
-        {!p.ownStaffOnly && p.staff.length > 0 && (
-          <select className="ap-input" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} aria-label="Personel">
-            <option value="">Tüm personel</option>
-            {p.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        )}
-        <select className="ap-input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | Status)} aria-label="Durum">
-          <option value="">Tüm durumlar</option>
-          {(Object.keys(STATUS) as Status[]).map((s) => <option key={s} value={s}>{STATUS[s]}</option>)}
-        </select>
-        <p className="ap-sum"><strong>{totals.count}</strong> randevu · <strong>{TL(totals.total)}</strong> tutar{totals.balance > 0 && <> · <strong>{TL(totals.balance)}</strong> kalan bakiye</>}</p>
-      </div>
-
+      <div className={`ap-layout${p.view === "hafta" || p.view === "gun" ? " ap-layout--side" : ""}`}>
+      <div className="ap-layout__main">
       {p.view === "gun" && <DayView appts={byDay.get(p.day) ?? []} hours={p.dayHours[weekday(p.day)]} onOpen={setOpenId} onNew={(t) => newAt(p.day, t)} past={p.day < p.today} />}
-      {p.view === "hafta" && <WeekView from={p.rangeFrom} today={p.today} byDay={byDay} onOpen={setOpenId} onNew={(d) => newAt(d)} dayHref={(d) => href("gun", d)} />}
+      {p.view === "hafta" && (
+        <>
+          <TimeGrid from={p.rangeFrom} today={p.today} byDay={byDay} hours={p.dayHours} onOpen={setOpenId} onNew={(d, t) => newAt(d, t)} dayHref={(d) => href("gun", d)} />
+          <WeekView from={p.rangeFrom} today={p.today} byDay={byDay} onOpen={setOpenId} onNew={(d) => newAt(d)} dayHref={(d) => href("gun", d)} />
+        </>
+      )}
       {p.view === "ay" && <MonthView from={p.rangeFrom} month={p.day.slice(0, 7)} today={p.today} byDay={byDay} dayHref={(d) => href("gun", d)} onOpen={setOpenId} />}
       {p.view === "liste" && <ListView from={p.rangeFrom} to={p.rangeTo} byDay={byDay} onOpen={setOpenId} />}
 
       <ul className="ap-legend" aria-label="Durum renkleri">
         {(Object.keys(STATUS) as Status[]).map((s) => <li key={s}><i className={`ap-dot ap-dot--${s}`} />{STATUS[s]}</li>)}
       </ul>
+      </div>
+      {(p.view === "hafta" || p.view === "gun") && (
+        <aside className="ap-side" aria-label="Günün akışı">
+          <section className="ap-flow">
+            <header><h2><i aria-hidden="true" />Günün akışı</h2><span>{F_SHORT.format(noon(p.today))} {F_WD.format(noon(p.today))}</span></header>
+            {flow.length === 0 ? <p className="ap-flow__empty">Bugün için bekleyen randevu yok.</p> : flow.map((a) => {
+              const wa = waHref(a.customerPhone);
+              return (
+                <article key={a.id} className="ap-flow__item">
+                  <div className="ap-flow__top">
+                    <span className="ap-flow__time">{CLOCK.format(new Date(a.startsAt))} – {CLOCK.format(new Date(a.endsAt))}</span>
+                    {a.staffName && <span className="ap-flow__avatar" title={a.staffName}>{a.staffName.split(" ").map((w) => w[0]).join("").slice(0, 2).toLocaleUpperCase("tr-TR")}</span>}
+                  </div>
+                  <strong>{a.serviceName}</strong>
+                  <span>{a.customerName}{a.balanceTl > 0 ? ` · Kalan ${TL(a.balanceTl)}` : ""}</span>
+                  <div className="ap-flow__actions">
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpenId(a.id)}>Detayları gör</button>
+                    {wa && <a className="ap-icon-btn ap-icon-btn--box" href={wa} target="_blank" rel="noopener noreferrer" aria-label={`${a.customerName} ile WhatsApp'tan yazış`}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg></a>}
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        </aside>
+      )}
+      </div>
 
       <button type="button" className="ap-fab" onClick={() => newAt(p.view === "gun" ? p.day : p.today)} aria-label="Yeni randevu">+</button>
 
@@ -252,6 +358,79 @@ function DayView({ appts, hours, onOpen, onNew, past }: { appts: CalAppt[]; hour
       {hours === null && <p className="ap-note">Bu gün işletme kapalı.</p>}
       {appts.length ? <ul className="ap-rows">{appts.map((a) => <Row key={a.id} a={a} onOpen={onOpen} />)}</ul>
         : <Empty text="Bu gün için randevu yok." action={!past && hours ? <button type="button" className="btn btn--ghost btn--sm" onClick={() => onNew()}>Randevu ekle</button> : undefined} />}
+    </section>
+  );
+}
+
+// Saat çizelgesi (masaüstü hafta görünümü): randevular başlangıç saatine ve süresine göre yerleşir; çakışanlar yan yana.
+const PX_PER_MIN = 1.1;
+function TimeGrid({ from, today, byDay, hours, onOpen, onNew, dayHref }: { from: string; today: string; byDay: Map<string, CalAppt[]>; hours: Props["dayHours"]; onOpen: (id: string) => void; onNew: (d: string, t?: string) => void; dayHref: (d: string) => string }) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
+  const minOf = (iso: string) => { const [h, m] = CLOCK.format(new Date(iso)).split(":").map(Number); return h * 60 + m; };
+  let start = 24 * 60, end = 0;
+  for (const d of days) {
+    const h = hours[weekday(d)];
+    if (h) { start = Math.min(start, h.open); end = Math.max(end, h.close); }
+    for (const a of byDay.get(d) ?? []) { start = Math.min(start, minOf(a.startsAt)); end = Math.max(end, minOf(a.startsAt) + minutes(a)); }
+  }
+  if (end <= start) { start = 9 * 60; end = 18 * 60; }
+  start = Math.floor(start / 60) * 60; end = Math.ceil(end / 60) * 60;
+  const hourMarks = Array.from({ length: (end - start) / 60 }, (_, i) => start + i * 60);
+  const height = (end - start) * PX_PER_MIN;
+  const lanes = (list: CalAppt[]) => {
+    const sorted = [...list].sort((x, y) => x.startsAt.localeCompare(y.startsAt));
+    const ends: number[] = [];
+    const out = new Map<string, number>();
+    for (const a of sorted) {
+      const s0 = minOf(a.startsAt);
+      let lane = ends.findIndex((e) => e <= s0);
+      if (lane === -1) { lane = ends.length; ends.push(0); }
+      ends[lane] = s0 + minutes(a);
+      out.set(a.id, lane);
+    }
+    return { out, count: Math.max(1, ends.length) };
+  };
+  return (
+    <section className="ap-grid" aria-label="Haftalık saat çizelgesi">
+      <div className="ap-grid__head">
+        <span className="ap-grid__corner">Saat</span>
+        {days.map((d) => (
+          <Link key={d} href={dayHref(d)} className={`ap-grid__day${d === today ? " is-today" : ""}`}>
+            <span>{F_WD.format(noon(d))}</span><strong>{Number(d.slice(8))}</strong>
+          </Link>
+        ))}
+      </div>
+      <div className="ap-grid__body" style={{ height }}>
+        <div className="ap-grid__hours">
+          {hourMarks.map((m) => <span key={m} style={{ top: (m - start) * PX_PER_MIN }}>{hhmm(m)}</span>)}
+        </div>
+        {days.map((d) => {
+          const list = (byDay.get(d) ?? []).filter((a) => a.status !== "iptal");
+          const { out, count } = lanes(list);
+          const h = hours[weekday(d)];
+          return (
+            <div key={d} className={`ap-grid__col${d === today ? " is-today" : ""}${h ? "" : " is-closed"}`}>
+              {hourMarks.map((m) => (
+                <button key={m} type="button" className="ap-grid__slot" style={{ top: (m - start) * PX_PER_MIN, height: 60 * PX_PER_MIN }}
+                  disabled={d < today || !h || m < h.open || m >= h.close} onClick={() => onNew(d, hhmm(m))} aria-label={`${F_LONG.format(noon(d))} ${hhmm(m)} için randevu ekle`} />
+              ))}
+              {list.map((a) => {
+                const top = (minOf(a.startsAt) - start) * PX_PER_MIN;
+                const ht = Math.max(34, minutes(a) * PX_PER_MIN - 4);
+                const lane = out.get(a.id) ?? 0;
+                return (
+                  <button key={a.id} type="button" className={`ap-ev ap-ev--${a.status}`} onClick={() => onOpen(a.id)}
+                    style={{ top: top + 2, height: ht, left: `calc(${(lane / count) * 100}% + 3px)`, width: `calc(${100 / count}% - 6px)` }}>
+                    <span className="ap-ev__time">{CLOCK.format(new Date(a.startsAt))} – {CLOCK.format(new Date(a.endsAt))}</span>
+                    <span className="ap-ev__title">{a.serviceName}</span>
+                    {ht > 60 && <span className="ap-ev__meta">{a.customerName}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }
@@ -463,15 +642,25 @@ function NewAppointment(p: Props & { api: string; date: string; time?: string; o
     return <Modal title="Yeni randevu" onClose={p.onClose}><p className="ap-note">Randevu eklemek için önce bir hizmet tanımlayın.</p><Link className="btn btn--primary btn--sm" href={`/panel/${p.tenantId}/hizmetler`}>Hizmetlere git</Link></Modal>;
   }
 
+  const end = svc && time ? (() => { const [h, m] = time.split(":").map(Number); const e = h * 60 + m + svc.durationMin; return `${String(Math.floor(e / 60) % 24).padStart(2, "0")}:${String(e % 60).padStart(2, "0")}`; })() : "";
   return (
-    <Modal title="Yeni randevu" onClose={p.onClose} wide>
-      <form className="ap-form" onSubmit={submit}>
-        <fieldset className="ap-fs">
-          <legend>Müşteri</legend>
-          <div className="ap-tabs ap-tabs--inline" role="tablist">
-            <button type="button" role="tab" aria-selected={mode === "kayitli"} className="ap-tab" onClick={() => setMode("kayitli")} disabled={p.customers.length === 0}>Kayıtlı müşteri</button>
-            <button type="button" role="tab" aria-selected={mode === "yeni"} className="ap-tab" onClick={() => setMode("yeni")}>Yeni müşteri</button>
+    <Drawer onClose={p.onClose} eyebrow="Takvim kaydı" subtitle={F_LONG.format(noon(date))} title="Yeni randevu oluştur" desc="Hizmet, müşteri ve zaman bilgilerini belirleyin.">
+      <form className="dr-form" onSubmit={submit} id="new-appt">
+        <section className="dr-sec">
+          <h3 className="dr-sec__title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9 21v-7h6v7" /></svg>Hizmet seçimi<Link className="dr-sec__link" href={`/panel/${p.tenantId}/hizmetler`}>+ Yeni hizmet tanımla</Link></h3>
+          <div className="dr-options" role="radiogroup" aria-label="Hizmet">
+            {p.services.map((x) => (
+              <label key={x.id} className={`dr-opt${serviceId === x.id ? " is-on" : ""}`}>
+                <input type="radio" name="service" value={x.id} checked={serviceId === x.id} onChange={() => setServiceId(x.id)} />
+                <span className="dr-opt__check" aria-hidden="true" />
+                <span className="dr-opt__text"><strong>{x.name}</strong><small>{x.durationMin >= 60 ? `${+(x.durationMin / 60).toFixed(1)} saat` : `${x.durationMin} dk`} · {x.priceTl > 0 ? TL(x.priceTl) : "Ücretsiz"}</small></span>
+              </label>
+            ))}
           </div>
+        </section>
+
+        <section className="dr-sec">
+          <h3 className="dr-sec__title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" /></svg>Müşteri bilgileri<button type="button" className="dr-badge" onClick={() => setMode(mode === "yeni" ? "kayitli" : "yeni")} disabled={mode === "yeni" && p.customers.length === 0}>{mode === "yeni" ? "Kayıtlı müşteri seç" : "+ Yeni müşteri ekle"}</button></h3>
           {mode === "kayitli" ? (
             picked ? (
               <div className="ap-picked">
@@ -490,42 +679,46 @@ function NewAppointment(p: Props & { api: string; date: string; time?: string; o
               </div>
             )
           ) : (
-            <div className="ap-grid3">
-              <label className="ap-field">Ad soyad<input className="ap-input" required minLength={2} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
+            <div className="dr-grid">
+              <label className="ap-field dr-wide">Ad soyad<input className="ap-input" required minLength={2} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
               <label className="ap-field">Telefon<input className="ap-input" type="tel" required placeholder="05XX XXX XX XX" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
               <label className="ap-field">E-posta (isteğe bağlı)<input className="ap-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
             </div>
           )}
-        </fieldset>
+          <label className="ap-field">Not<textarea className="ap-input" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. gün batımında dış çekim, alerji, özel istek" /></label>
+        </section>
 
-        <fieldset className="ap-fs">
-          <legend>Hizmet ve zaman</legend>
-          <div className="ap-grid4">
-            <label className="ap-field">Hizmet
-              <select className="ap-input" value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
-                {p.services.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.durationMin} dk · {TL(s.priceTl)}</option>)}
-              </select>
-            </label>
-            {!p.ownStaffOnly && (
-              <label className="ap-field">Personel
-                <select className="ap-input" value={staffId} onChange={(e) => setStaffId(e.target.value)}>
-                  <option value="">Fark etmez</option>
-                  {p.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </label>
-            )}
+        <section className="dr-sec">
+          <h3 className="dr-sec__title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2" /></svg>Tarih ve saat</h3>
+          <div className="dr-grid dr-grid--3">
             <label className="ap-field">Tarih<input className="ap-input" type="date" min={p.today} required value={date} onChange={(e) => setDate(e.target.value)} /></label>
-            <label className="ap-field">Saat
+            <label className="ap-field">Başlangıç
               <select className="ap-input" value={time} onChange={(e) => setTime(e.target.value)} required disabled={!times.length}>
                 {times.length ? times.map((t) => <option key={t} value={t}>{t}</option>) : <option value="">Kapalı gün</option>}
               </select>
             </label>
+            <label className="ap-field">Bitiş ({svc ? (svc.durationMin >= 60 ? `${+(svc.durationMin / 60).toFixed(1)} saat` : `${svc.durationMin} dk`) : "—"})<input className="ap-input" value={end || "—"} readOnly disabled /></label>
           </div>
-        </fieldset>
+        </section>
+
+        {!p.ownStaffOnly && p.staff.length > 0 && (
+          <section className="dr-sec">
+            <h3 className="dr-sec__title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM20 19v-1a4 4 0 0 0-3-3.9" /></svg>Görevli personel<span className="dr-sec__meta">{staffId ? "1 kişi atandı" : "Uygun kişi otomatik seçilir"}</span></h3>
+            <div className="dr-chips" role="radiogroup" aria-label="Personel">
+              <label className={`dr-chip${staffId === "" ? " is-on" : ""}`}><input type="radio" name="staff" checked={staffId === ""} onChange={() => setStaffId("")} />Fark etmez</label>
+              {p.staff.map((x) => (
+                <label key={x.id} className={`dr-chip${staffId === x.id ? " is-on" : ""}`}>
+                  <input type="radio" name="staff" checked={staffId === x.id} onChange={() => setStaffId(x.id)} />
+                  <span className="dr-chip__av" aria-hidden="true">{x.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toLocaleUpperCase("tr-TR")}</span>{x.name}
+                </label>
+              ))}
+            </div>
+          </section>
+        )}
 
         {p.products && (
-          <fieldset className="ap-fs">
-            <legend>Ürünler</legend>
+          <section className="dr-sec">
+            <h3 className="dr-sec__title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2" /></svg>Ürünler</h3>
             {p.products.length === 0 ? (
               <p className="ap-note">Henüz ürün yok. <Link href={`/panel/${p.tenantId}/hizmetler`}>Ürün ekleyin</Link>.</p>
             ) : (
@@ -539,39 +732,37 @@ function NewAppointment(p: Props & { api: string; date: string; time?: string; o
                     <button type="button" className="ap-icon-btn" onClick={() => setItems(items.filter((_, j) => j !== k))} aria-label="Ürünü kaldır"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
                   </div>
                 ))}
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setItems([...items, { productId: p.products![0].id, qty: 1 }])}>+ Ürün ekle</button>
+                <button type="button" className="btn btn--ghost btn--sm dr-add" onClick={() => setItems([...items, { productId: p.products![0].id, qty: 1 }])}>+ Ürün ekle</button>
               </>
             )}
-          </fieldset>
+          </section>
         )}
 
-        <fieldset className="ap-fs">
-          <legend>Ödeme ve not</legend>
-          <div className="ap-grid3">
+        <section className="dr-sec">
+          <h3 className="dr-sec__title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18" /></svg>Ödeme</h3>
+          <div className="dr-grid">
             <label className="ap-field">Alınan ödeme (isteğe bağlı)<input className="ap-input" inputMode="decimal" placeholder="0" value={pay} onChange={(e) => setPay(e.target.value)} /></label>
             <label className="ap-field">Yöntem
               <select className="ap-input" value={method} onChange={(e) => setMethod(e.target.value)}>
                 {Object.entries(METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
-            <label className="ap-field">Not<input className="ap-input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. uzun saç, alerji" /></label>
           </div>
-        </fieldset>
-
-        <div className="ap-bill">
-          <div className="ap-bill__row"><span>Hizmet</span><span>{TL(svc?.priceTl ?? 0)}</span></div>
-          {productTotal > 0 && <div className="ap-bill__row"><span>Ürünler</span><span>{TL(productTotal)}</span></div>}
-          <div className="ap-bill__row ap-bill__row--total"><span>Toplam</span><span>{TL(total)}</span></div>
-          {paid > 0 && <div className="ap-bill__row ap-bill__row--muted"><span>Alınan ödeme</span><span>−{TL(paid)}</span></div>}
-          <div className="ap-bill__row ap-bill__row--balance"><span>Kalan bakiye</span><span>{TL(Math.max(0, total - paid))}</span></div>
-        </div>
-
+          <div className="ap-bill">
+            <div className="ap-bill__row"><span>Hizmet</span><span>{TL(svc?.priceTl ?? 0)}</span></div>
+            {productTotal > 0 && <div className="ap-bill__row"><span>Ürünler</span><span>{TL(productTotal)}</span></div>}
+            <div className="ap-bill__row ap-bill__row--total"><span>Toplam</span><span>{TL(total)}</span></div>
+            {paid > 0 && <div className="ap-bill__row ap-bill__row--muted"><span>Alınan ödeme</span><span>−{TL(paid)}</span></div>}
+            <div className="ap-bill__row ap-bill__row--balance"><span>Kalan bakiye</span><span>{TL(Math.max(0, total - paid))}</span></div>
+          </div>
+        </section>
         {error && <p role="alert" className="ap-error">{error}</p>}
-        <div className="ap-actions">
-          <button type="submit" className="btn btn--primary" disabled={busy || !time}>{busy ? "Kaydediliyor…" : "Randevuyu oluştur"}</button>
-          <button type="button" className="btn btn--ghost" onClick={p.onClose}>Vazgeç</button>
-        </div>
       </form>
-    </Modal>
+      <footer className="dr-foot">
+        <span className="dr-foot__sum">{svc ? `${svc.name} · ${time || "—"}` : ""}</span>
+        <button type="button" className="btn btn--ghost" onClick={p.onClose}>İptal</button>
+        <button type="submit" form="new-appt" className="btn btn--primary" disabled={busy || !time}>{busy ? "Kaydediliyor…" : "Randevuyu oluştur"}</button>
+      </footer>
+    </Drawer>
   );
 }

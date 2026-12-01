@@ -67,6 +67,25 @@ export default async function AppointmentsPage({ params, searchParams }: { param
     modules.products ? listProducts(db, tenantId) : Promise.resolve(null),
     listCustomers(db, tenantId, scope),
   ]);
+  // Haftalık özet (bugünün haftası): bugün ve hafta sayısı, doluluk = randevu dakikası / (açık dakika × aktif personel).
+  const weekRange = rangeFor("hafta", today);
+  const weekItems = view === "hafta" && range.from === weekRange.from ? items : await listAppointmentsRange(db, tenantId, weekRange.from, weekRange.to, scope);
+  const live = weekItems.filter((a) => a.status !== "iptal");
+  const dayKey = (iso: string) => DAY_KEY.format(new Date(iso));
+  let openMin = 0;
+  for (let d = weekRange.from; d < weekRange.to; d = shiftDay(d, 1)) {
+    const h = profile.dayHours[new Date(`${d}T12:00:00+03:00`).getUTCDay()];
+    if (h) openMin += h.close - h.open;
+  }
+  const capacity = openMin * (scope.all ? Math.max(1, staff.filter((x) => x.active).length) : 1);
+  const booked = live.reduce((sum, a) => sum + (new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime()) / 60000, 0);
+  const week = {
+    from: weekRange.from, to: weekRange.to,
+    today: live.filter((a) => dayKey(a.startsAt) === today).length,
+    total: live.length,
+    occupancy: capacity > 0 ? Math.min(1, booked / capacity) : null,
+  };
+  const todayFlow = weekItems.filter((a) => dayKey(a.startsAt) === today);
   // Yaklaşan randevuların hatırlatmaları kuyruğa alınır; bekleyenler panelde listelenir.
   await queueReminders(db, tenantId);
   const reminders = await listQueuedReminders(db, tenantId, scope);
@@ -82,6 +101,7 @@ export default async function AppointmentsPage({ params, searchParams }: { param
       role={role!}
       publicHref={tenant.sector && isSectorKey(tenant.sector) ? `/randevu/${tenant.sector}/${tenantId}` : null}
       title="Randevular"
+      hideTitle
     >
 
       {!tenant.sector || !isSectorKey(tenant.sector) ? (
@@ -104,6 +124,8 @@ export default async function AppointmentsPage({ params, searchParams }: { param
             customers={customers.map((c) => ({ phone: c.phone, name: c.name }))}
             dayHours={profile.dayHours}
             ownStaffOnly={!scope.all}
+            week={week}
+            todayFlow={todayFlow}
             initialPhone={initialPhone}
             initialName={initialName}
           />
