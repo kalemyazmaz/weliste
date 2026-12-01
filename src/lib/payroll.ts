@@ -23,7 +23,7 @@ export function prevPeriod(period: string): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-function periodBounds(period: string): { from: string; to: string } {
+export function periodBounds(period: string): { from: string; to: string } {
   const [y, m] = period.split("-").map(Number);
   const next = new Date(Date.UTC(y, m, 1));
   const nextPeriod = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;

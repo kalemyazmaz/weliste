@@ -224,6 +224,29 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, staff_id, period, kind)
 );
+-- Hakediş ödemeleri: personele bir dönem için elle yapılan ödemeler (kasaya gider olarak da yazılır).
+CREATE TABLE IF NOT EXISTS staff_payouts (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  staff_id text NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  period text NOT NULL CHECK (period ~ '^[0-9]{4}-[0-9]{2}$'),
+  amount_tl numeric(12, 2) NOT NULL CHECK (amount_tl > 0),
+  method text NOT NULL DEFAULT 'havale' CHECK (method IN ('nakit', 'kart', 'havale')),
+  note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 200),
+  ledger_id text,
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS staff_payouts_staff ON staff_payouts (staff_id, period);
+ALTER TABLE staff_payouts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE staff_payouts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON staff_payouts;
+CREATE POLICY tenant_isolation ON staff_payouts USING (tenant_id = current_setting('app.tenant_id', true)) WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON staff_payouts TO organiza_app;
+  END IF;
+END $$;
 ALTER TABLE payroll_plans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payroll_plans FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON payroll_plans;

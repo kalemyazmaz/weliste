@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { StaffOverviewRow, StaffSummary } from "@/lib/staff-overview";
+import { EarningsDrawer } from "./EarningsDrawer";
 
 // Personel & ekip (Stitch): göstergeler, haftalık görev dağılımı, ekip tablosu (görev ilerlemesi, çalışma modeli, ödeme ve gelir),
 // aktiflik anahtarı ve düzenleme çekmecesi. Para bilgileri yalnızca sahibe gösterilir.
@@ -29,6 +30,7 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<StaffOverviewRow | "new" | null>(null);
   const [q, setQ] = useState("");
+  const [earn, setEarn] = useState<StaffOverviewRow | null>(null);
   const [filter, setFilter] = useState<"tumu" | "aktif" | "pasif">("tumu");
   const base = `/api/tenants/${tenantId}/staff`;
 
@@ -123,6 +125,7 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
                   {isOwner && (
                     <span className="cr-acts__row">
                       <label className="sv-switch" title={s.active ? "Aktif" : "Pasif"}><input type="checkbox" checked={s.active} onChange={() => run(api(`${base}/${s.id}`, "PATCH", { active: !s.active }))} aria-label={`${s.name} aktif`} /><span aria-hidden="true" /></label>
+                      {payroll && <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEarn(s)}>Hakediş</button>}
                       <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(s)}>Düzenle</button>
                       <button type="button" className="ap-icon-btn ap-icon-btn--box" aria-label={`${s.name} sil`} onClick={() => { if (window.confirm(`${s.name} silinsin mi?`)) run(api(`${base}/${s.id}`, "DELETE", {})); }}><Svg d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></button>
                     </span>
@@ -134,6 +137,7 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
         </div>
       )}
 
+      {earn && <EarningsDrawer tenantId={tenantId} staffId={earn.id} name={earn.name} onClose={() => { setEarn(null); router.refresh(); }} />}
       {editing && <StaffDrawer key={editing === "new" ? "new" : editing.id} base={base} item={editing === "new" ? null : editing} members={members} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
     </div>
   );

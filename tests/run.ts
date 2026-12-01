@@ -830,6 +830,23 @@ test("payroll: salary and commission are generated once on the payment day; comm
   const prim = v.entries.find((e) => e.category === "Prim")!;
   assert.equal(prim.amountTl, 200);
   assert.equal(prim.staffId, staffIds[0]);
+  // Hakediş: Nisan = maaş 10.000 + prim %10 × 2.000; Nisan için otomatik ödenen yalnızca prim (maaş Mayıs dönemine yazıldı)
+  const he = await import("../src/lib/staff-earnings");
+  let e = await he.getStaffEarnings(db, "pay-1", staffIds[0], "2030-04");
+  assert.deepEqual([e.incomeTl, e.primTl, e.earnedTl, e.paidTl, e.balanceTl], [2000, 200, 10200, 200, 10000]);
+  await expectAppError(he.payStaff(db, "pay-1", staffIds[0], { period: "2030-13", amountTl: 10 }), 422, "validation");
+  await expectAppError(he.payStaff(db, "pay-1", staffIds[0], { period: "2030-04", amountTl: 0 }), 422, "validation");
+  await expectAppError(he.payStaff(db, "pay-1", "yok", { period: "2030-04", amountTl: 10 }), 404, "not_found");
+  const pid = await he.payStaff(db, "pay-1", staffIds[0], { period: "2030-04", amountTl: "4000", method: "nakit", note: "avans" }, "x");
+  e = await he.getStaffEarnings(db, "pay-1", staffIds[0], "2030-04");
+  assert.deepEqual([e.paidTl, e.balanceTl], [4200, 6000]);
+  assert.equal(e.payouts.find((x) => x.source === "elle")!.note, "avans");
+  const v2 = await listLedger(db, "pay-1", { donem: "tumu", sekme: "gider" });
+  assert.equal(v2.entries.filter((x) => x.category === "Hakediş" && x.staffId === staffIds[0]).length, 1, "kasaya gider yazılır");
+  await he.deletePayout(db, "pay-1", pid, "x");
+  assert.equal((await he.getStaffEarnings(db, "pay-1", staffIds[0], "2030-04")).balanceTl, 10000);
+  assert.equal((await listLedger(db, "pay-1", { donem: "tumu", sekme: "gider" })).entries.filter((x) => x.category === "Hakediş").length, 0, "kasa kaydı da silinir");
+  await expectAppError(he.getStaffEarnings(db, "pay-1", staffIds[0], "2030-4"), 422, "validation");
 });
 
 // ---------- İsteğe bağlı özellikler ----------
