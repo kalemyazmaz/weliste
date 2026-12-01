@@ -1904,3 +1904,6 @@ a.cd-contact:hover { border-color: var(--input-line); text-decoration: none; }
 .he-undo { padding: 0; border: 0; background: none; color: var(--err); font: inherit; font-size: .8rem; text-decoration: underline; cursor: pointer; }
 .he-pay { display: grid; gap: 10px; }
 .he-row { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+.ae-exports { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 360px; overflow-y: auto; }
+.ae-exports li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--hairline); font-size: .86rem; }
+.ae-link:disabled { opacity: .5; cursor: default; }

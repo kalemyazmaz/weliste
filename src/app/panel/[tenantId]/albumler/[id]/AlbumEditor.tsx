@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import type { AlbumAsset, AlbumDetail } from "@/lib/albums";
+import { spreadPixels, renderSpreadTiff } from "@/lib/album-render";
 import { COLORS, dpiLevel, LAYOUTS, LAYOUT_KEYS, MATERIALS, SIZES, SIZE_KEYS, slotDpi, STATUS_LABEL, type AlbumSize, type Binding, type Spread } from "@/lib/album-catalog";
 
 type Prepress = { issues: Array<{ spread: number; slot: number; kind: "bos" | "dusuk" | "orta"; dpi?: number; filename?: string }>; ready: boolean };
@@ -42,7 +43,10 @@ export function AlbumEditor({ tenantId, initial, initialPrepress, canDelete, sto
   const [busy, setBusy] = useState(false);
   const [upload, setUpload] = useState<{ done: number; total: number; failed: number } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [panel, setPanel] = useState<"foto" | "cilt" | "kontrol">("foto");
+  const [panel, setPanel] = useState<"foto" | "cilt" | "kontrol" | "baski">("foto");
+  const [dpi, setDpi] = useState(300);
+  const [bleed, setBleed] = useState(true);
+  const [exporting, setExporting] = useState<{ spread: number; step: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const assets = useMemo(() => new Map(album.assets.map((a) => [a.id, a])), [album.assets]);
@@ -145,6 +149,33 @@ export function AlbumEditor({ tenantId, initial, initialPrepress, canDelete, sto
   const move = (d: -1 | 1) => { const j = cur + d; if (j < 0 || j >= spreads.length) return; editSpreads((s) => { [s[cur], s[j]] = [s[j], s[cur]]; return s; }); setCur(j); };
   const addSpread = () => { editSpreads((s) => [...s.slice(0, cur + 1), { layout: "ikili", photos: [null, null] }, ...s.slice(cur + 1)]); setCur(cur + 1); };
   const removeSpread = () => { if (spreads.length <= 1) return; editSpreads((s) => s.filter((_, i) => i !== cur)); setCur(Math.max(0, cur - 1)); };
+
+  // Baskı dosyası: kaydedilmiş hâl ve taze imzalı adreslerle tarayıcıda TIFF üretilir.
+  async function exportSpreads(indexes: number[]) {
+    if (dirty) { setMsg({ ok: false, text: "Önce değişiklikleri kaydedin; baskı dosyası kaydedilmiş hâlden üretilir." }); return; }
+    setMsg(null);
+    const fresh = await reload();
+    if (!fresh) { setMsg({ ok: false, text: "Albüm yüklenemedi." }); return; }
+    const urls = new Map(fresh.assets.map((a) => [a.id, a.fullUrl]));
+    const slug = fresh.title.toLocaleLowerCase("tr-TR").replace(/[^a-z0-9ğüşıöç]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "album";
+    try {
+      for (const i of indexes) {
+        setExporting({ spread: i + 1, step: "Hazırlanıyor" });
+        const blob = await renderSpreadTiff(fresh.size, fresh.spreads[i], (id) => urls.get(id), { dpi, bleedMm: bleed ? 3 : 0 }, (step) => setExporting({ spread: i + 1, step }));
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${slug}_acilim-${String(i + 1).padStart(2, "0")}_${dpi}dpi.tif`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+      }
+      setMsg({ ok: true, text: indexes.length > 1 ? `${indexes.length} açılımın TIFF dosyası indirildi.` : "TIFF dosyası indirildi." });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message === "canvas" ? "Tarayıcı bu boyutta görüntü üretemedi. Daha düşük DPI seçin ya da masaüstü Chrome/Edge kullanın." : "Baskı dosyası üretilemedi. Bağlantıyı kontrol edip tekrar deneyin." });
+    } finally {
+      setExporting(null);
+    }
+  }
+  const px = spreadPixels(size, { dpi, bleedMm: bleed ? 3 : 0 });
 
   const issuesHere = pp.issues.filter((x) => x.spread === cur + 1);
   const filled = spreads.reduce((n, s) => n + s.photos.filter(Boolean).length, 0);
@@ -259,7 +290,7 @@ export function AlbumEditor({ tenantId, initial, initialPrepress, canDelete, sto
 
         <aside className="ae-side">
           <div className="ae-tabs" role="tablist">
-            {([["foto", "Fotoğraflar"], ["cilt", "Cilt ve kapak"], ["kontrol", "Baskı kontrolü"]] as const).map(([k, l]) => (
+            {([["foto", "Fotoğraflar"], ["cilt", "Cilt ve kapak"], ["kontrol", "Kontrol"], ["baski", "Baskı dosyası"]] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={panel === k} className={panel === k ? "is-on" : ""} onClick={() => setPanel(k)}>{l}{k === "kontrol" && pp.issues.length > 0 ? ` (${pp.issues.length})` : ""}</button>
             ))}
           </div>
@@ -322,6 +353,27 @@ export function AlbumEditor({ tenantId, initial, initialPrepress, canDelete, sto
                   ))}
                 </ul>
               )}
+            </div>
+          )}
+
+          {panel === "baski" && (
+            <div className="ae-form">
+              <p className="ae-hint">Her açılım orijinal yüksek çözünürlüklü fotoğraflarla, sıkıştırmasız RGB TIFF olarak üretilir. Dosya tarayıcınızda hazırlanır.</p>
+              <label>Çözünürlük
+                <select value={dpi} onChange={(e) => setDpi(Number(e.target.value))} disabled={Boolean(exporting)}>
+                  <option value={300}>300 DPI (önerilen)</option><option value={254}>254 DPI</option><option value={200}>200 DPI</option>
+                </select>
+              </label>
+              <label className="ae-check"><input type="checkbox" checked={bleed} disabled={Boolean(exporting)} onChange={(e) => setBleed(e.target.checked)} />3 mm taşma payı ekle</label>
+              <p className="ae-hint">Açılım: {px.width} × {px.height} px · yaklaşık {Math.round((px.width * px.height * 3) / 1048576)} MB / dosya</p>
+              {!pp.ready && <p className="ae-err">Baskı kontrolünde boş kutu veya düşük çözünürlük var.</p>}
+              {exporting && <p className="ae-ok" role="status">Açılım {exporting.spread}: {exporting.step}…</p>}
+              <button type="button" className="btn btn--primary" disabled={Boolean(exporting) || !album.assets.length} onClick={() => void exportSpreads(spreads.map((_, i) => i))}>Tüm açılımları indir ({spreads.length})</button>
+              <ul className="ae-exports">
+                {spreads.map((s, i) => (
+                  <li key={i}><span>Açılım {i + 1} · {LAYOUTS[s.layout].label}</span><button type="button" className="ae-link" disabled={Boolean(exporting)} onClick={() => void exportSpreads([i])}>TIFF indir</button></li>
+                ))}
+              </ul>
             </div>
           )}
 

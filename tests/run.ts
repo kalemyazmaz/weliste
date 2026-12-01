@@ -1794,6 +1794,37 @@ test("albums: create, upload via signed local storage, layout, prepress DPI, cli
   assert.equal((await al.listAlbums(db, "al-1")).length, 0);
 });
 
+test("tiff: uncompressed RGB with DPI tags; RGBA bands are written row by row", async () => {
+  const { createTiff, tiffSize } = await import("../src/lib/tiff");
+  const t = createTiff(3, 2, 300);
+  const px = (r: number, g: number, b: number) => [r, g, b, 255];
+  t.addRows(new Uint8Array([...px(1, 2, 3), ...px(4, 5, 6), ...px(7, 8, 9)]), 1);
+  assert.throws(() => t.done(), /incomplete/);
+  t.addRows(new Uint8Array([...px(10, 11, 12), ...px(13, 14, 15), ...px(16, 17, 18)]), 1);
+  assert.throws(() => t.addRows(new Uint8Array(12), 1), /rows/);
+  const buf = t.done();
+  assert.equal(buf.length, tiffSize(3, 2));
+  const v = new DataView(buf.buffer);
+  assert.equal(String.fromCharCode(buf[0], buf[1]), "II");
+  assert.equal(v.getUint16(2, true), 42);
+  const ifd = v.getUint32(4, true);
+  const n = v.getUint16(ifd, true);
+  const tags = new Map<number, { type: number; value: number }>();
+  for (let i = 0; i < n; i++) { const o = ifd + 2 + i * 12; const type = v.getUint16(o + 2, true); tags.set(v.getUint16(o, true), { type, value: type === 3 ? v.getUint16(o + 8, true) : v.getUint32(o + 8, true) }); }
+  assert.equal(tags.get(256)!.value, 3);
+  assert.equal(tags.get(257)!.value, 2);
+  assert.equal(tags.get(259)!.value, 1, "sıkıştırmasız");
+  assert.equal(tags.get(296)!.value, 2, "inç");
+  assert.equal(v.getUint32(tags.get(282)!.value, true), 300, "DPI");
+  const data = tags.get(273)!.value;
+  assert.deepEqual([...buf.slice(data, data + 18)], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], "alfa atılır, sıra korunur");
+  const ids = [...tags.keys()];
+  assert.deepEqual(ids, [...ids].sort((a, b) => a - b), "etiketler artan sırada");
+  const { spreadPixels } = await import("../src/lib/album-render");
+  assert.deepEqual(spreadPixels("30x60", { dpi: 300, bleedMm: 0 }), { width: 7087, height: 3543 });
+  assert.deepEqual(spreadPixels("30x60", { dpi: 300, bleedMm: 3 }), { width: 7157, height: 3614 });
+});
+
 async function main() {
   await setup();
   let failed = 0;
