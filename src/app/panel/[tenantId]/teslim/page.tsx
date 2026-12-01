@@ -38,6 +38,7 @@ export default async function DeliveryPage({ params }: { params: Promise<{ tenan
       role={role}
       publicHref={`/randevu/${tenant.sector}/${tenantId}`}
       title="Fotoğraf teslimi"
+      hideTitle
     >
       <DeliveryManager tenantId={tenantId} initialSessions={sessions} />
     </PanelShell>

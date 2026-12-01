@@ -6,17 +6,7 @@ import type { DeliverySummary } from "@/lib/delivery";
 
 interface DeliveryPhoto { id: string; data: string; selected: boolean }
 
-const input = { padding: "10px 12px", borderRadius: 12, border: "1px solid var(--line)", font: "inherit", background: "var(--surface)", color: "var(--text)", width: "100%" } as const;
-const card = { display: "grid", gap: 12, padding: 18, borderRadius: 18, border: "1px solid var(--line)", background: "var(--surface)" } as const;
-const btn = { padding: "9px 14px", borderRadius: 12, border: "1px solid var(--line)", background: "transparent", color: "var(--text)", cursor: "pointer", fontWeight: 700, font: "inherit" } as const;
-const primary = { ...btn, border: 0, background: "var(--plum-700)", color: "#fff" } as const;
 
-function status(s: DeliverySummary): string {
-  if (s.closed) return "Kapalı";
-  if (new Date(s.expiresAt).getTime() < Date.now()) return "Süresi doldu";
-  if (s.submittedAt) return "Seçim tamamlandı";
-  return "Açık";
-}
 
 // Fotoğraf teslim yönetimi: oturum açma, fotoğraf yükleme, müşteri linki ve seçim sonuçları.
 export function DeliveryManager({ tenantId, initialSessions }: { tenantId: string; initialSessions: DeliverySummary[] }) {
@@ -107,76 +97,166 @@ export function DeliveryManager({ tenantId, initialSessions }: { tenantId: strin
     return `${typeof window !== "undefined" ? window.location.origin : ""}/teslim/${tenantId}/${s.token}`;
   }
 
+  const [tab, setTab] = useState<"tumu" | "bekliyor" | "tamam" | "arsiv">("tumu");
+  const [q, setQ] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [showSel, setShowSel] = useState(false);
+  const archived = (s: DeliverySummary) => s.closed || new Date(s.expiresAt).getTime() < Date.now();
+  const groups = {
+    tumu: sessions,
+    bekliyor: sessions.filter((s) => !archived(s) && !s.submittedAt),
+    tamam: sessions.filter((s) => !archived(s) && s.submittedAt),
+    arsiv: sessions.filter(archived),
+  };
+  const shown = groups[tab].filter((s) => !q.trim() || `${s.title} ${s.clientName}`.toLocaleLowerCase("tr-TR").includes(q.trim().toLocaleLowerCase("tr-TR")));
+  const totalPhotos = sessions.reduce((a, s) => a + s.photoCount, 0);
+  const code = (s: DeliverySummary) => `WL-${s.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+  const ini = (t: string) => t.split(/[\s&]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toLocaleUpperCase("tr-TR");
+  const badge = (s: DeliverySummary) => archived(s) ? { t: s.closed ? "Arşiv" : "Süresi doldu", c: "muted" } : s.submittedAt ? { t: "Seçim tamamlandı ✓", c: "ok" } : { t: "Seçim devam ediyor", c: "warn" };
+  const wa = (s: DeliverySummary) => `https://wa.me/?text=${encodeURIComponent(`Merhaba${s.clientName ? ` ${s.clientName}` : ""}, fotoğraflarınız hazır. Buradan seçiminizi yapabilirsiniz: ${linkFor(s)}`)}`;
+  const shownPhotos = showSel ? photos.filter((p) => p.selected) : photos;
+
   return (
-    <div style={{ display: "grid", gap: 20 }}>
-      {msg && <p role="status" style={{ margin: 0, color: msg.ok ? "#067647" : "#b42318" }}>{msg.text}</p>}
+    <div className="dv">
+      <header className="ap-head">
+        <div className="ap-head__text">
+          <p className="ap-eyebrow"><span className="cr-tag">Fotoğraf teslim</span><i aria-hidden="true" />{groups.bekliyor.length} galeri seçim bekliyor</p>
+          <h1 className="ap-title">Teslim ve Galeri Seçim Portalı</h1>
+          <p className="cr-desc">Müşterinize özel linkle fotoğraf gönderin; seçimlerini takip edin ve albüme aktarın.</p>
+        </div>
+        <div className="ap-head__actions"><button type="button" className="btn btn--primary ap-new cr-new" onClick={() => setCreating(true)}>+ Yeni galeri oluştur</button></div>
+      </header>
 
-      <form onSubmit={create} style={{ ...card, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", alignItems: "end" }}>
-        <strong style={{ gridColumn: "1 / -1" }}>Yeni teslim oturumu</strong>
-        <label style={{ display: "grid", gap: 4, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Başlık<input name="title" required minLength={2} maxLength={120} placeholder="Ayşe & Mehmet düğün çekimi" style={input} /></label>
-        <label style={{ display: "grid", gap: 4, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Müşteri adı<input name="clientName" maxLength={120} placeholder="İsteğe bağlı" style={input} /></label>
-        <label style={{ display: "grid", gap: 4, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Seçim limiti<input name="photoLimit" type="number" min={1} max={200} defaultValue={10} style={input} /></label>
-        <label style={{ display: "grid", gap: 4, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Geçerlilik (gün)<input name="days" type="number" min={1} max={365} defaultValue={30} style={input} /></label>
-        <button type="submit" disabled={busy} style={primary}>Oturum aç</button>
-      </form>
+      <section className="cr-kpis" aria-label="Özet">
+        <div className="cr-kpi"><span className="cr-kpi__label">Aktif dijital galeriler</span><strong>{groups.bekliyor.length + groups.tamam.length}<small>galeri</small></strong><em className="cr-kpi__note">{groups.bekliyor.length} seçimde · {groups.arsiv.length} arşivde</em></div>
+        <div className="cr-kpi"><span className="cr-kpi__label">Seçimi tamamlananlar</span><strong>{groups.tamam.length}<small>müşteri</small></strong><em className="cr-kpi__note">Albüme aktarılmayı bekliyor</em></div>
+        <div className="cr-kpi"><span className="cr-kpi__label">Toplam kare</span><strong>{totalPhotos.toLocaleString("tr-TR")}<small>fotoğraf</small></strong><em className="cr-kpi__note">{sessions.reduce((a, s) => a + s.selectedCount, 0)} kare seçildi</em></div>
+      </section>
 
-      <div style={{ display: "grid", gap: 10 }}>
-        {sessions.length === 0 && <p style={{ margin: 0, color: "var(--muted)" }}>Henüz teslim oturumu yok.</p>}
-        {sessions.map((s) => (
-          <button key={s.id} type="button" onClick={() => open(s.id)} style={{ ...card, textAlign: "left", cursor: "pointer", borderColor: openId === s.id ? "var(--accent)" : "var(--line)" }}>
-            <span style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <strong>{s.title}</strong>
-              <span style={{ color: "var(--muted)", fontSize: ".88rem" }}>{status(s)}</span>
-            </span>
-            <span style={{ color: "var(--muted)", fontSize: ".88rem" }}>{s.clientName || "Müşteri adı yok"} · {s.photoCount} fotoğraf · {s.selectedCount}/{s.photoLimit} seçim</span>
-          </button>
-        ))}
-      </div>
+      <section className="cr-tool">
+        <div className="cr-tool__row">
+          <div className="ap-tabs" role="tablist" aria-label="Galeri durumu">
+            {([["tumu", "Tümü"], ["bekliyor", "Seçim bekleyen"], ["tamam", "Seçim tamamlandı"], ["arsiv", "Arşiv"]] as const).map(([k, l]) => (
+              <button key={k} type="button" role="tab" className="ap-tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l} ({groups[k].length})</button>
+            ))}
+          </div>
+          <div className="cr-search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <input className="ap-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Çift adı veya galeri ara…" aria-label="Galeri ara" />
+          </div>
+        </div>
+      </section>
+
+      {msg && <p role="status" className={msg.ok ? "te-ok" : "ap-error"}>{msg.text}</p>}
+
+      {shown.length === 0 ? (
+        <div className="cr-empty"><p>{sessions.length === 0 ? "Henüz galeri yok. Yeni galeri oluşturup fotoğrafları yükleyin; müşteriniz linkten seçim yapsın." : "Bu filtrede galeri yok."}</p></div>
+      ) : (
+        <div className="dv-grid">
+          {shown.map((s) => {
+            const b = badge(s);
+            const pct = s.photoLimit ? Math.min(100, Math.round((s.selectedCount / s.photoLimit) * 100)) : 0;
+            return (
+              <article key={s.id} className="dv-card">
+                <div className="dv-cover">
+                  <span className={`dv-badge is-${b.c}`}>{b.t}</span>
+                  <span className="dv-cover__ini" aria-hidden="true">{ini(s.title)}</span>
+                  <span className="dv-code">{code(s)}</span>
+                </div>
+                <div className="dv-body">
+                  <strong>{s.title}</strong>
+                  <small>{s.clientName || "Müşteri adı yok"}</small>
+                  <div className="dv-prog"><span>Seçilen: <b>{s.selectedCount} / {s.photoLimit} kare</b></span><b>%{pct}</b></div>
+                  <span className="cr-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
+                  <small className="dv-meta">{s.photoCount} yüklenen kare · {archived(s) ? "Kapalı" : `Son gün ${new Date(s.expiresAt).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })}`}</small>
+                  <div className="dv-acts">
+                    <button type="button" className="btn btn--primary btn--sm" onClick={() => { setShowSel(Boolean(s.submittedAt)); open(s.id); }}>{s.submittedAt ? "Seçimleri incele" : "Galeriyi yönet"}</button>
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => { navigator.clipboard?.writeText(linkFor(s)); setMsg({ ok: true, text: `${s.title} linki kopyalandı.` }); }}>Linki kopyala</button>
+                    {!archived(s) && <a className="btn btn--ghost btn--sm dv-wa" href={wa(s)} target="_blank" rel="noopener noreferrer">WhatsApp gönder</a>}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {creating && (
+        <div className="dr-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setCreating(false); }}>
+          <div className="dr" role="dialog" aria-modal="true" aria-label="Yeni galeri">
+            <header className="dr-head"><div><p className="dr-eyebrow"><span>Yeni galeri</span></p><h2>Galeri oluştur</h2><p className="dr-desc">Oluşturduktan sonra fotoğrafları yükleyip linki müşterinize gönderin.</p></div><button type="button" className="ap-icon-btn" onClick={() => setCreating(false)} aria-label="Kapat">✕</button></header>
+            <div className="dr-body">
+              <form className="dr-form" onSubmit={async (e) => { await create(e); setCreating(false); }}>
+                <section className="dr-sec">
+                  <label className="ap-field">Galeri başlığı<input className="ap-input" name="title" required minLength={2} maxLength={120} placeholder="Ayşe ve Mehmet düğün çekimi" /></label>
+                  <label className="ap-field">Müşteri adı<input className="ap-input" name="clientName" maxLength={120} placeholder="İsteğe bağlı" /></label>
+                  <div className="dr-grid">
+                    <label className="ap-field">Seçim limiti (kare)<input className="ap-input" name="photoLimit" type="number" min={1} max={200} defaultValue={10} /></label>
+                    <label className="ap-field">Geçerlilik (gün)<input className="ap-input" name="days" type="number" min={1} max={365} defaultValue={30} /></label>
+                  </div>
+                </section>
+                <div className="ap-actions"><button type="submit" className="btn btn--primary" disabled={busy}>{busy ? "Oluşturuluyor…" : "Galeriyi oluştur"}</button><button type="button" className="btn btn--ghost" onClick={() => setCreating(false)}>Vazgeç</button></div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
 
       {current && (
-        <section style={{ ...card, gap: 16 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <div style={{ display: "grid", gap: 2 }}>
-              <strong style={{ fontSize: "1.1rem" }}>{current.title}</strong>
-              <span style={{ color: "var(--muted)", fontSize: ".88rem" }}>{status(current)} · son geçerlilik {new Date(current.expiresAt).toLocaleDateString("tr-TR")}</span>
+        <div className="dr-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpenId(null); }}>
+          <div className="dr dv-dr" role="dialog" aria-modal="true" aria-label={current.title}>
+            <header className="dr-head">
+              <div><p className="dr-eyebrow"><span>{code(current)}</span>{badge(current).t}</p><h2>{current.title}</h2><p className="dr-desc">{current.clientName || "Müşteri adı yok"} · son geçerlilik {new Date(current.expiresAt).toLocaleDateString("tr-TR")}</p></div>
+              <button type="button" className="ap-icon-btn" onClick={() => setOpenId(null)} aria-label="Kapat">✕</button>
+            </header>
+            <div className="dr-body">
+              <div className="dr-form">
+                <section className="dr-sec">
+                  <h3 className="dr-sec__title">Müşteri linki</h3>
+                  <code className="dv-link">{linkFor(current)}</code>
+                  <div className="ap-actions">
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => { navigator.clipboard?.writeText(linkFor(current)); setMsg({ ok: true, text: "Link kopyalandı." }); }}>Linki kopyala</button>
+                    <a className="btn btn--ghost btn--sm" href={wa(current)} target="_blank" rel="noopener noreferrer">WhatsApp ile gönder</a>
+                  </div>
+                </section>
+                <section className="dr-sec">
+                  <h3 className="dr-sec__title">Ayarlar</h3>
+                  <div className="ap-actions">
+                    <label className="ap-field" style={{ maxWidth: 140 }}>Seçim limiti<input className="ap-input" type="number" min={1} max={200} value={limit} onChange={(e) => setLimit(e.target.value)} /></label>
+                    <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => patch({ photoLimit: Number(limit) }, "Seçim limiti güncellendi.")}>Limiti kaydet</button>
+                    <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => patch({ days: 30 }, "Geçerlilik 30 gün uzatıldı.")}>30 gün uzat</button>
+                    <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => patch({ closed: !current.closed }, current.closed ? "Galeri yeniden açıldı." : "Galeri arşivlendi.")}>{current.closed ? "Yeniden aç" : "Arşivle"}</button>
+                    <button type="button" className="btn btn--ghost btn--sm ap-danger" disabled={busy} onClick={remove}>Sil</button>
+                  </div>
+                </section>
+                <section className="dr-sec">
+                  <div className="dv-photos-head">
+                    <h3 className="dr-sec__title">Fotoğraflar <small>{photos.length} kare · {photos.filter((p) => p.selected).length}/{current.photoLimit} seçildi</small></h3>
+                    <div className="ap-tabs" role="tablist">
+                      <button type="button" role="tab" className="ap-tab" aria-selected={!showSel} onClick={() => setShowSel(false)}>Tümü</button>
+                      <button type="button" role="tab" className="ap-tab" aria-selected={showSel} onClick={() => setShowSel(true)}>Seçilenler</button>
+                    </div>
+                  </div>
+                  <label className={`btn btn--primary btn--sm dv-upload${busy || current.closed ? " is-off" : ""}`}>
+                    + Fotoğraf yükle
+                    <input type="file" accept="image/*" multiple disabled={busy || current.closed} onChange={(e) => { upload(e.target.files); e.currentTarget.value = ""; }} />
+                  </label>
+                  {shownPhotos.length === 0 ? <p className="ca-muted">{showSel ? "Müşteri henüz seçim yapmadı." : "Henüz fotoğraf yok."}</p> : (
+                    <div className="dv-photos">
+                      {shownPhotos.map((p, i) => (
+                        <figure key={p.id} className={p.selected ? "is-sel" : ""}>
+                          <img src={p.data} alt={`Fotoğraf ${i + 1}`} /> {/* eslint-disable-line @next/next/no-img-element */}
+                          {p.selected && <span className="dv-sel">✓ Seçildi</span>}
+                          <button type="button" aria-label="Fotoğrafı sil" disabled={busy || current.closed} onClick={() => removePhoto(p.id)}>✕</button>
+                        </figure>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
             </div>
-            <button type="button" onClick={() => navigator.clipboard?.writeText(linkFor(current))} style={btn}>Müşteri linkini kopyala</button>
           </div>
-          <code style={{ fontSize: ".82rem", overflowWrap: "anywhere", color: "var(--muted)" }}>{linkFor(current)}</code>
-
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: ".9rem" }}>Seçim limiti
-              <input type="number" min={1} max={200} value={limit} onChange={(e) => setLimit(e.target.value)} style={{ ...input, width: 90 }} />
-            </label>
-            <button type="button" disabled={busy} onClick={() => patch({ photoLimit: Number(limit) }, "Seçim limiti güncellendi.")} style={btn}>Limiti kaydet</button>
-            <button type="button" disabled={busy} onClick={() => patch({ days: 30 }, "Geçerlilik 30 gün uzatıldı.")} style={btn}>30 gün uzat</button>
-            <button type="button" disabled={busy} onClick={() => patch({ closed: !current.closed }, current.closed ? "Oturum yeniden açıldı." : "Oturum kapatıldı.")} style={btn}>{current.closed ? "Yeniden aç" : "Kapat"}</button>
-            <button type="button" disabled={busy} onClick={remove} style={{ ...btn, color: "#b42318" }}>Oturumu sil</button>
-          </div>
-
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <label style={{ ...primary, display: "inline-block", cursor: busy || current.closed ? "default" : "pointer", opacity: busy || current.closed ? 0.5 : 1 }}>
-              Fotoğraf ekle
-              <input type="file" accept="image/*" multiple disabled={busy || current.closed} onChange={(e) => { upload(e.target.files); e.currentTarget.value = ""; }} style={{ display: "none" }} />
-            </label>
-            <span style={{ color: "var(--muted)", fontSize: ".9rem" }}>{photos.length} fotoğraf · müşteri seçimi: {photos.filter((p) => p.selected).length}/{current.photoLimit}</span>
-          </div>
-
-          {photos.length === 0 ? (
-            <p style={{ margin: 0, color: "var(--muted)" }}>Henüz fotoğraf yok. Müşterinin seçebilmesi için fotoğraf ekleyin.</p>
-          ) : (
-            <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))" }}>
-              {photos.map((p) => (
-                <div key={p.id} style={{ position: "relative", aspectRatio: "1 / 1", borderRadius: 12, overflow: "hidden", border: p.selected ? "3px solid var(--accent)" : "1px solid var(--line)" }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.data} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                  {p.selected && <span style={{ position: "absolute", left: 6, bottom: 6, padding: "2px 8px", borderRadius: 999, background: "var(--accent)", color: "var(--text)", fontSize: ".72rem", fontWeight: 800 }}>Seçildi</span>}
-                  <button type="button" aria-label="Fotoğrafı sil" disabled={busy || current.closed} onClick={() => removePhoto(p.id)} style={{ position: "absolute", top: 6, right: 6, width: 28, height: 28, borderRadius: 999, border: 0, background: "rgba(0,0,0,.6)", color: "#fff", cursor: "pointer" }}>✕</button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        </div>
       )}
     </div>
   );
