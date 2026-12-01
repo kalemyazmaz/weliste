@@ -30,6 +30,9 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
   const mapsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${page.address} ${page.city}`.trim())}`;
   const total = page.ratingBreakdown.reduce((a, b) => a + b, 0);
   const labels = ["5", "4", "3", "2", "1"];
+  // Bölüm numaraları, görünen bölümlere göre sırayla verilir.
+  const shownSecs = [page.showServices && booking.services.length > 0 && "hizmet", booking.staff.length > 0 && "ekip", booking.dayHours && "saat", "konum"].filter(Boolean) as string[];
+  const num = (k: string) => String(shownSecs.indexOf(k) + 1).padStart(2, "0");
 
   return (
     <>
@@ -61,7 +64,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
                 <h1 style={{ margin: 0, fontSize: "clamp(1.6rem, 3vw, 2.2rem)" }}>{page.name}</h1>
                 <span style={{ color: "var(--muted)" }}>{SECTORS[sektor].label} · {page.city}</span>
                 <span style={{ color: "var(--muted)", fontSize: ".92rem" }}>
-                  <span style={{ color: "#9A6410" }}>{stars(page.rating.average)}</span> {page.rating.count > 0 ? `${page.rating.average.toFixed(1)} · ${page.rating.count} değerlendirme` : "Henüz değerlendirme yok"}
+                  <span style={{ color: "var(--warn)" }}>{stars(page.rating.average)}</span> {page.rating.count > 0 ? `${page.rating.average.toFixed(1)} · ${page.rating.count} değerlendirme` : "Henüz değerlendirme yok"}
                 </span>
               </header>
 
@@ -85,7 +88,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
 
               {page.showServices && booking.services.length > 0 && (
                 <section id="hizmetler" className="fd-sec" style={{ scrollMarginTop: 96 }}>
-                  <header className="fd-sec__head"><span>01</span><h2>Hizmetler ve paketler</h2><small>{booking.services.length} aktif hizmet</small></header>
+                  <header className="fd-sec__head"><span>{num("hizmet")}</span><h2>Hizmetler ve paketler</h2><small>{booking.services.length} aktif hizmet</small></header>
                   <ul className="fd-svcs">
                     {booking.services.map((s) => (
                       <li key={s.id} className="fd-svc">
@@ -104,7 +107,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
 
               {booking.staff.length > 0 && (
                 <section className="fd-sec">
-                  <header className="fd-sec__head"><span>02</span><h2>Ekip</h2></header>
+                  <header className="fd-sec__head"><span>{num("ekip")}</span><h2>Ekip</h2></header>
                   <ul className="fd-team">
                     {booking.staff.map((m) => (
                       <li key={m.id}>
@@ -118,7 +121,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
 
               {booking.dayHours && (
                 <section className="fd-sec">
-                  <header className="fd-sec__head"><span>03</span><h2>Çalışma saatleri</h2>{page.isOpenNow && <small className="fd-open">● Şu an açık</small>}</header>
+                  <header className="fd-sec__head"><span>{num("saat")}</span><h2>Çalışma saatleri</h2>{page.isOpenNow && <small className="fd-open">● Şu an açık</small>}</header>
                   <ul className="fd-hours">
                     {[1, 2, 3, 4, 5, 6, 0].map((d) => {
                       const h = booking.dayHours![d];
@@ -141,7 +144,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
               )}
 
               <section className="fd-sec">
-                <header className="fd-sec__head"><span>04</span><h2>Konum ve ulaşım</h2></header>
+                <header className="fd-sec__head"><span>{num("konum")}</span><h2>Konum ve ulaşım</h2></header>
                 <div style={{ ...card, gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "center" }}>
                   <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
                     <strong>{page.city}</strong>
@@ -161,7 +164,8 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
                 {page.phone && <a href={`tel:${page.phone.replace(/\s/g, "")}`} style={{ color: "var(--text)", fontWeight: 700 }}>📞 {page.phone}</a>}
               </div>}
               {inquirySector ? (
-                <InquiryForm tenantId={page.tenantId} />
+                <InquiryForm tenantId={page.tenantId} firmName={page.name} city={page.city} venue={sektor === "dugun-salonu"}
+                  services={booking.services.map((x) => ({ id: x.id, name: x.name, priceTl: page.showPrices ? x.priceTl : 0, detail: sektor === "dugun-salonu" ? `${x.guestCount ?? "–"} kişi · ${venueMenuLabel(x.menu) || "Menü belirtilmedi"}` : x.features.slice(0, 2).join(" · ") || (x.durationMin >= 60 ? `${+(x.durationMin / 60).toFixed(1)} saat` : `${x.durationMin} dk`) }))} />
               ) : (
                 <div style={{ display: "grid", gap: 8 }}>
                   <h2 style={sectionTitle}>Online randevu</h2>
@@ -177,7 +181,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
               <div style={{ ...card, gap: 12 }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
                   <span style={{ fontSize: "2.4rem", fontWeight: 800, lineHeight: 1 }}>{page.rating.count > 0 ? page.rating.average.toFixed(1) : "–"}</span>
-                  <span style={{ color: "#9A6410", fontSize: "1.2rem" }}>{stars(page.rating.average)}</span>
+                  <span style={{ color: "var(--warn)", fontSize: "1.2rem" }}>{stars(page.rating.average)}</span>
                 </div>
                 <span style={{ color: "var(--muted)", fontSize: ".92rem" }}>{page.rating.count} değerlendirme</span>
                 <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 6 }}>
@@ -185,7 +189,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
                     <li key={labels[i]} style={{ display: "grid", gridTemplateColumns: "14px 1fr 34px", gap: 8, alignItems: "center", fontSize: ".88rem" }}>
                       <span>{labels[i]}</span>
                       <span aria-hidden="true" style={{ height: 8, borderRadius: 999, background: "var(--line)", overflow: "hidden" }}>
-                        <span style={{ display: "block", height: "100%", width: total ? `${(n / total) * 100}%` : "0%", background: "#9A6410" }} />
+                        <span style={{ display: "block", height: "100%", width: total ? `${(n / total) * 100}%` : "0%", background: "var(--warn)" }} />
                       </span>
                       <span style={{ color: "var(--muted)", textAlign: "right" }}>{n}</span>
                     </li>
@@ -202,7 +206,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
                       <li key={r.id} style={{ display: "grid", gap: 4, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--line)", background: "var(--surface)" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                           <strong>{r.customerName}</strong>
-                          <span style={{ color: "#9A6410" }}>{stars(r.rating)}</span>
+                          <span style={{ color: "var(--warn)" }}>{stars(r.rating)}</span>
                         </div>
                         {r.body && <p style={{ margin: 0 }}>{r.body}</p>}
                       </li>
