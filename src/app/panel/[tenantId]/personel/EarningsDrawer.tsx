@@ -67,6 +67,7 @@ export function EarningsDrawer({ tenantId, staffId, name, onClose }: { tenantId:
           <button type="button" className="ap-icon-btn" onClick={onClose} aria-label="Kapat">✕</button>
         </header>
         <div className="dr-body">
+          <div className="dr-form">
           <div className="he-period">
             <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPeriod(shift(period, -1))} aria-label="Önceki ay">‹</button>
             <strong aria-live="polite">{label}</strong>
@@ -119,6 +120,7 @@ export function EarningsDrawer({ tenantId, staffId, name, onClose }: { tenantId:
               </form>
             </>
           )}
+          </div>
         </div>
       </div>
     </div>

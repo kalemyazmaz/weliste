@@ -157,7 +157,8 @@ export function AlbumEditor({ tenantId, initial, initialPrepress, canDelete, sto
     const fresh = await reload();
     if (!fresh) { setMsg({ ok: false, text: "Albüm yüklenemedi." }); return; }
     const urls = new Map(fresh.assets.map((a) => [a.id, a.fullUrl]));
-    const slug = fresh.title.toLocaleLowerCase("tr-TR").replace(/[^a-z0-9ğüşıöç]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "album";
+    const tr: Record<string, string> = { ğ: "g", ü: "u", ş: "s", ı: "i", ö: "o", ç: "c" };
+    const slug = fresh.title.toLocaleLowerCase("tr-TR").replace(/[ğüşıöç]/g, (ch) => tr[ch]).normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "album";
     try {
       for (const i of indexes) {
         setExporting({ spread: i + 1, step: "Hazırlanıyor" });
