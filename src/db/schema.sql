@@ -784,3 +784,49 @@ ALTER TABLE services ADD COLUMN IF NOT EXISTS features text NOT NULL DEFAULT '' 
 ALTER TABLE services ADD COLUMN IF NOT EXISTS cost_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (cost_tl >= 0);
 ALTER TABLE services ADD COLUMN IF NOT EXISTS tag text NOT NULL DEFAULT '' CHECK (char_length(tag) <= 30);
 ALTER TABLE services ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
+
+-- Albüm tasarımı (fotoğrafçı): yüksek çözünürlüklü dosyalar R2'de; açılımlar ve cilt seçimi JSON olarak tutulur.
+-- Müşteri önizlemesi paylaşım anahtarıyla açılır (oturum gerekmez); müşteri onaylar veya değişiklik ister.
+CREATE TABLE IF NOT EXISTS albums (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 2 AND 120),
+  client_name text NOT NULL DEFAULT '' CHECK (char_length(client_name) <= 120),
+  size text NOT NULL DEFAULT '30x60' CHECK (size IN ('30x30', '30x40', '35x35', '30x60', '35x65')),
+  binding jsonb NOT NULL DEFAULT '{}'::jsonb,
+  spreads jsonb NOT NULL DEFAULT '[]'::jsonb,
+  status text NOT NULL DEFAULT 'taslak' CHECK (status IN ('taslak', 'musteride', 'degisiklik', 'onaylandi', 'baskida', 'teslim')),
+  share_token text NOT NULL UNIQUE,
+  client_note text NOT NULL DEFAULT '' CHECK (char_length(client_note) <= 1000),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS album_assets (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  album_id text NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
+  storage_key text NOT NULL UNIQUE,
+  thumb_key text,
+  filename text NOT NULL CHECK (char_length(filename) BETWEEN 1 AND 200),
+  mime text NOT NULL,
+  bytes bigint NOT NULL CHECK (bytes > 0),
+  width integer NOT NULL CHECK (width > 0),
+  height integer NOT NULL CHECK (height > 0),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS album_assets_album ON album_assets (album_id);
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['albums', 'album_assets'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = current_setting(''app.tenant_id'', true)) WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true))', t);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO organiza_app', t);
+    END IF;
+  END LOOP;
+END $$;
+-- Paketlere albüm modülünü ekle (yoksa).
+UPDATE packages SET modules = modules || '["albums"]'::jsonb WHERE NOT modules ? 'albums';

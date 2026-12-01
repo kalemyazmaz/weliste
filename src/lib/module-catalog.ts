@@ -21,6 +21,7 @@ export const MODULES = [
   { key: "venue_suppliers", label: "Tedarikçiler", desc: "Müzik, fotoğraf, çiçek ve yemek gibi düğün tedarikçilerinin listesi.", def: true, sectors: ["dugun-salonu"] as SectorKey[] },
   { key: "venue_share", label: "Paylaşım linkleri", desc: "Müsaitlik takvimini kimlik bilgisi olmadan çiftlerle paylaşan linkler.", def: true, sectors: ["dugun-salonu"] as SectorKey[] },
   { key: "bridal_files", label: "Gelin dosyaları", desc: "Gelin ve davet müşterileri: düğün tarihi, deneme, paket ve durum takibi.", def: true, sectors: ["sac-makyaj"] as SectorKey[] },
+  { key: "albums", label: "Albüm tasarımı", desc: "Yüksek çözünürlüklü albüm mizanpajı, cilt seçimi, baskı kontrolü ve müşteri önizlemesi.", def: true, sectors: ["fotografci"] as SectorKey[] },
   { key: "photo_delivery", label: "Fotoğraf teslim ve seçimi", desc: "Müşteriye özel link ile fotoğraf seçtirme ve seçimleri alma.", def: true, sectors: ["fotografci"] as SectorKey[] },
 ] as const;
 

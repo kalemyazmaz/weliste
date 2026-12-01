@@ -1702,6 +1702,70 @@ test("staff overview: monthly tasks, next job, plan and money only for owners", 
   assert.equal(basic.summary.monthIncome, 0);
 });
 
+// ---------- Albüm tasarımı ----------
+test("albums: create, upload via signed local storage, layout, prepress DPI, client preview and decision", async () => {
+  const { mkdtemp, writeFile, mkdir } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { dirname } = await import("node:path");
+  process.env.LOCAL_STORAGE_DIR = await mkdtemp(`${tmpdir()}/weliste-album-`);
+  const al = await import("../src/lib/albums");
+  const { slotDpi, LAYOUTS } = await import("../src/lib/album-catalog");
+  const { localVerify } = await import("../src/lib/storage");
+  await seedBookable("al-1", 0, true);
+  await setSector("al-1", "fotografci");
+  await db.transaction((tx) => tx.query("UPDATE tenants SET plan = 'starter' WHERE id = 'al-1'"));
+  const id = await al.createAlbum(db, "al-1", { title: "Ayşe ve Mehmet", clientName: "Ayşe", size: "30x60", spreads: 3 }, "x");
+  await expectAppError(al.createAlbum(db, "al-1", { title: "X", size: "99x99" }, "x"), 422, "validation");
+  await expectAppError(al.prepareUpload(db, "al-1", id, { mime: "application/pdf", bytes: 10 }), 422, "validation");
+  await expectAppError(al.prepareUpload(db, "al-1", id, { mime: "image/jpeg", bytes: 70 * 1024 * 1024 }), 422, "validation");
+  // Yükleme izni → imzalı adres → dosyayı yerel depoya yaz → kaydı onayla
+  const up = await al.prepareUpload(db, "al-1", id, { mime: "image/jpeg", bytes: 2048 });
+  assert.ok(up.key.startsWith(`t/al-1/album/${id}/`));
+  const u = new URL(up.put.url, "http://x");
+  assert.ok(localVerify("PUT", u.searchParams.get("key")!, Number(u.searchParams.get("exp")), Number(u.searchParams.get("max")), u.searchParams.get("sig")!), "imza doğrulanır");
+  assert.equal(localVerify("PUT", up.key + "x", Number(u.searchParams.get("exp")), 2048, u.searchParams.get("sig")!), false, "başka anahtar için imza geçmez");
+  await expectAppError(al.confirmUpload(db, "al-1", id, { key: up.key, filename: "a.jpg", mime: "image/jpeg", width: 6000, height: 4000 }), 422, "validation");
+  const path = `${process.env.LOCAL_STORAGE_DIR}/${up.key}`;
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, Buffer.alloc(2048, 1));
+  await expectAppError(al.confirmUpload(db, "al-1", id, { key: "t/al-2/album/x/y.jpg", filename: "a.jpg", mime: "image/jpeg", width: 6000, height: 4000 }), 422, "validation");
+  const assetId = await al.confirmUpload(db, "al-1", id, { key: up.key, thumbKey: up.thumbKey, filename: "IMG_4821.jpg", mime: "image/jpeg", width: 6000, height: 4000 }, "x");
+  assert.equal(assetId, up.assetId);
+  // Yerleşim: bilinmeyen dosya kimliği temizlenir
+  await al.updateAlbum(db, "al-1", id, { spreads: [{ layout: "tam", photos: [assetId] }, { layout: "ikili", photos: [assetId, "yok"] }, { layout: "dortlu", photos: [] }] }, "x");
+  let album = await al.getAlbum(db, "al-1", id);
+  assert.deepEqual(album.spreads[1].photos, [assetId, null]);
+  assert.equal(album.assets[0].filename, "IMG_4821.jpg");
+  await expectAppError(al.updateAlbum(db, "al-1", id, { spreads: [{ layout: "bilinmez", photos: [] }] }, "x"), 422, "validation");
+  // DPI: 6000 px tek panoramik 60 cm (23.6 inç) → ~254 DPI; yarım sayfa 30 cm → ~508 (yükseklik 4000/11.8 = 339)
+  assert.equal(slotDpi("30x60", LAYOUTS.tam.slots[0], { width: 6000, height: 4000 }), 254);
+  assert.equal(slotDpi("30x60", LAYOUTS.ikili.slots[0], { width: 6000, height: 4000 }), 339);
+  const pp = al.prepress(album);
+  assert.equal(pp.ready, false, "boş kutular var");
+  assert.equal(pp.issues.filter((x) => x.kind === "bos").length, 5);
+  // Müşteri önizlemesi taslakta kapalı; müşteriye gönderilince açılır
+  await expectAppError(al.getPublicAlbum(db, "al-1", album.shareToken), 404, "not_found");
+  await al.updateAlbum(db, "al-1", id, { status: "musteride", binding: { material: "Deri", color: "Petrol", coverText: "A & M", box: true } }, "x");
+  const pub = await al.getPublicAlbum(db, "al-1", album.shareToken);
+  assert.equal(pub.spreads.length, 3);
+  assert.equal(pub.binding.material, "Deri");
+  await expectAppError(al.clientDecision(db, "al-1", album.shareToken, { decision: "changes", note: "" }), 422, "validation");
+  assert.equal(await al.clientDecision(db, "al-1", album.shareToken, { decision: "changes", note: "3. açılımda kapak fotoğrafını değiştirelim" }), "degisiklik");
+  await expectAppError(al.clientDecision(db, "al-1", album.shareToken, { decision: "approve" }), 409, "not_awaiting");
+  album = await al.getAlbum(db, "al-1", id);
+  assert.equal(album.status, "degisiklik");
+  assert.match(album.clientNote, /kapak/);
+  // Dosya silinince açılımlardaki referans temizlenir
+  await al.deleteAsset(db, "al-1", id, assetId, "x");
+  album = await al.getAlbum(db, "al-1", id);
+  assert.equal(album.spreads[0].photos[0], null);
+  // Modül sektör dışı işletmede yok
+  await seedBookable("al-2", 0, true);
+  await expectAppError(al.listAlbums(db, "al-2"), 404, "not_found");
+  await al.deleteAlbum(db, "al-1", id, "x");
+  assert.equal((await al.listAlbums(db, "al-1")).length, 0);
+});
+
 async function main() {
   await setup();
   let failed = 0;
@@ -1711,6 +1775,7 @@ async function main() {
       console.log(`  ✓ ${name}`);
     } catch (err) {
       failed++;
+      if (process.env.TEST_STACK) console.log((err as Error).stack);
       console.log(`  ✗ ${name}\n    ${(err as Error).message.split("\n").slice(0, 4).join("\n    ")}`);
     }
   }

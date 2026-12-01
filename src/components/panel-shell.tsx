@@ -14,7 +14,7 @@ import { PanelNav, type NavGroup, type NavItem } from "@/components/panel-nav";
 
 const APP_VERSION = "1.0";
 
-type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar";
+type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar" | "albumler";
 
 // İşletme paneli çerçevesi: masaüstünde sol menü, mobilde üst çubuk ve alt gezinme.
 export async function PanelShell({ tenantId, tenantName, sectorLabel, current, publicHref, role, modules, title, hideTitle, children }: {
@@ -62,10 +62,11 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
   // İşletme türüne özel modüller: yalnızca sektörde görünen ve açık olanlar.
   const tenant = await getTenant(getDb(), tenantId);
   const sectorItems: NavItem[] = [];
-  const tools: Array<{ mod: "photo_delivery" | "venue_calendar" | "venue_inquiries" | "venue_suppliers" | "venue_share" | "org_events" | "bridal_files"; key: Key; label: string; icon: string; path: string }> = [
+  const tools: Array<{ mod: "photo_delivery" | "albums" | "venue_calendar" | "venue_inquiries" | "venue_suppliers" | "venue_share" | "org_events" | "bridal_files"; key: Key; label: string; icon: string; path: string }> = [
     { mod: "bridal_files", key: "gelin", label: "Gelin dosyaları", icon: "users", path: "gelin" },
     { mod: "org_events", key: "etkinlikler", label: "Etkinlikler", icon: "calendar", path: "etkinlikler" },
     { mod: "photo_delivery", key: "teslim", label: "Fotoğraf teslimi", icon: "camera", path: "teslim" },
+    { mod: "albums", key: "albumler", label: "Albümler", icon: "camera", path: "albumler" },
     { mod: "venue_calendar", key: "takvim", label: "Seanslı takvim", icon: "calendar", path: "takvim" },
     { mod: "venue_inquiries", key: "teklifler", label: "Teklif talepleri", icon: "users", path: "teklifler" },
     { mod: "venue_suppliers", key: "tedarikci", label: "Tedarikçiler", icon: "store", path: "tedarikci" },
