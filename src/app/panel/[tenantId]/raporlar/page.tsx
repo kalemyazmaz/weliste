@@ -103,11 +103,15 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
 
   return (
     <PanelShell tenantId={tenantId} tenantName={tenant.name} sectorLabel={sector ? SECTORS[sector].label : null} current="raporlar"
-      publicHref={sector ? `/randevu/${sector}/${tenantId}` : null} role={role} modules={modules} title="Raporlar">
+      publicHref={sector ? `/randevu/${sector}/${tenantId}` : null} role={role} modules={modules} title="Raporlar" hideTitle>
       <div className="rp">
-        <div className="rp-top">
-          <p className="rp-sub">Gelir, randevu, personel ve müşteri analizleriniz.</p>
-          <div className="rp-actions">
+        <div className="rp-top ap-head">
+          <div className="ap-head__text">
+            <p className="ap-eyebrow"><span className="cr-tag">Raporlar &amp; Analitik</span><i aria-hidden="true" />{period.days === 1 ? day(period.from) : `${day(period.from)} – ${day(period.lastDay)}`}</p>
+            <h1 className="ap-title">Raporlar ve Analitik</h1>
+            <p className="rp-sub">Gelir, randevu, personel ve müşteri analizleriniz.</p>
+          </div>
+          <div className="rp-actions ap-head__actions">
             <a className="btn btn--ghost btn--sm" href={`/api/tenants/${tenantId}/reports/export?${q}`} download>Excel indir</a>
             <PrintReport />
           </div>
@@ -155,9 +159,38 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
           <Kpi label="Açık bakiye" value={TL(c.openBalance)} note="Bugün itibarıyla tahsil edilecek" />
         </section>
 
+        <div className="rp-pair">
         <section className="rp-card">
-          <h2>Gelir ve gider</h2>
-          {r.series.length >= 2 && (m.income > 0 || m.expense > 0) ? <Chart r={r} /> : null}
+          <h2>Gelir ve gider akışı</h2>
+          {r.series.length >= 2 && (m.income > 0 || m.expense > 0) ? <Chart r={r} /> : <p className="ca-muted">Bu dönemde grafik için yeterli hareket yok.</p>}
+        </section>
+        <section className="rp-card">
+          <h2>Hizmet dağılımı</h2>
+          <p className="ca-muted">Tamamlanan randevuların değerine göre hizmet payları</p>
+          {(() => {
+            const total = r.services.reduce((a, x) => a + x.value, 0);
+            const list = r.services.filter((x) => x.value > 0).slice(0, 6);
+            if (!total) return <p className="ca-muted">Bu dönemde tamamlanan randevu yok.</p>;
+            const best = list[0];
+            return (
+              <>
+                <ul className="rp-share">
+                  {list.map((x) => (
+                    <li key={x.name}>
+                      <span className="rp-share__row"><span>{x.name}</span><b>{TL(x.value)} · %{Math.round((x.value / total) * 100)}</b></span>
+                      <span className="cr-bar" aria-hidden="true"><i style={{ width: `${(x.value / total) * 100}%` }} /></span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="rp-note">En çok ciro getiren hizmet: <b>{best.name}</b> ({best.completed} tamamlanan randevu)</p>
+              </>
+            );
+          })()}
+        </section>
+        </div>
+
+        <section className="rp-card">
+          <h2>Gelir ve gider kalemleri</h2>
           <div className="rp-two">
             <div>
               <h3>Gelir kalemleri</h3>
@@ -194,10 +227,19 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
         </section>
 
         <section className="rp-card">
-          <h2>Personel</h2>
+          <h2>Ekip verimlilik analizi</h2>
+          <p className="ca-muted">Randevu sayıları, tamamlanma oranı ve kasaya giren gelir</p>
           {r.staff.length ? (
-            <table className="rp-table"><thead><tr><th>Personel</th><th>Randevu</th><th>Tamamlanan</th><th>Gelmedi</th><th>Randevu değeri</th><th>Kasaya giren</th></tr></thead>
-              <tbody>{r.staff.map((x) => <tr key={x.id ?? "none"}><td>{x.name}</td><td>{x.total}</td><td>{x.completed}</td><td>{x.noShow}</td><td>{TL(x.value)}</td><td>{TL(x.income)}</td></tr>)}</tbody></table>
+            <div className="rp-team">
+              {r.staff.map((x) => (
+                <article key={x.id ?? "none"} className="rp-member">
+                  <span className="sf-av sf-av--lg" aria-hidden="true">{x.name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toLocaleUpperCase("tr-TR")}</span>
+                  <span className="rp-member__who"><strong>{x.name}</strong><small>{x.total} randevu · {x.total ? `%${Math.round((x.completed / x.total) * 100)} tamamlandı` : "randevu yok"}{x.noShow ? ` · ${x.noShow} gelmedi` : ""}</small></span>
+                  <span className="rp-member__num"><small>Randevu değeri</small><b>{TL(x.value)}</b></span>
+                  <span className="rp-member__num"><small>Kasaya giren</small><b className="ks-in">{TL(x.income)}</b></span>
+                </article>
+              ))}
+            </div>
           ) : <p className="ca-muted">Personel kaydı yok.</p>}
         </section>
 
