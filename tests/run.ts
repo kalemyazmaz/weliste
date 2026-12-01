@@ -1637,6 +1637,29 @@ test("customer portfolio: next appointment, paid progress, balance, contract and
   assert.equal(mine.summary.monthAppts, 1);
 });
 
+// ---------- Kasa özeti ----------
+test("kasa overview: balance by method, month figures, upcoming balances and expense shares", async () => {
+  const { getKasaOverview } = await import("../src/lib/kasa-overview");
+  const { addLedgerEntry } = await import("../src/lib/ledger");
+  const { serviceId } = await seedBookable("ko-1", 1, true);
+  await addLedgerEntry(db, "ko-1", { kind: "gelir", method: "kart", items: [{ name: "Hizmet", amountTl: 1000 }] }, "x");
+  await addLedgerEntry(db, "ko-1", { kind: "gelir", method: "nakit", items: [{ name: "Hizmet", amountTl: 400 }] }, "x");
+  await addLedgerEntry(db, "ko-1", { kind: "gider", method: "havale", items: [{ name: "Kira", amountTl: 300 }, { name: "Malzeme", amountTl: 100 }] }, "x");
+  const o0 = await getKasaOverview(db, "ko-1");
+  assert.deepEqual(o0.balance, { total: 1000, nakit: 400, kart: 1000, havale: -400 });
+  assert.equal(o0.month.income, 1400);
+  assert.equal(o0.month.expense, 400);
+  assert.equal(o0.months.length, 6);
+  assert.deepEqual(o0.expenseCats.map((c) => [c.category, Math.round(c.share * 100)]), [["Kira", 75], ["Malzeme", 25]]);
+  // Yaklaşan bakiye: 15 gün içindeki onaylı randevu
+  const now = new Date(`${APPT_DATE}T06:00:00Z`);
+  await createAppointment(db, "ko-1", appt(serviceId, "10:00", { payment: { amountTl: 150 } }), { publicBooking: false });
+  const o1 = await getKasaOverview(db, "ko-1", new Date(now.getTime() - 3 * 86400000));
+  assert.equal(o1.upcoming.length, 1);
+  assert.equal(o1.upcoming[0].balance, 350);
+  assert.equal(o1.upcomingTotal, 350);
+});
+
 async function main() {
   await setup();
   let failed = 0;

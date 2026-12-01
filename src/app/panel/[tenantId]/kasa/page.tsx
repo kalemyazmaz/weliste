@@ -13,6 +13,7 @@ import { DONEMLER, listLedger, type Donem, type Sekme } from "@/lib/ledger";
 import { isSectorKey, SECTORS } from "@/lib/sectors";
 import { PanelShell } from "@/components/panel-shell";
 import { KasaView } from "./KasaView";
+import { getKasaOverview } from "@/lib/kasa-overview";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,7 @@ export default async function KasaPage({ params, searchParams }: { params: Promi
   const services = await listServices(db, tenantId);
   const products = modules.products ? await listProducts(db, tenantId) : [];
   const customers = (await listCustomers(db, tenantId)).map((c) => ({ phone: c.phone, name: c.name }));
+  const overview = await getKasaOverview(db, tenantId);
 
   return (
     <PanelShell
@@ -52,8 +54,9 @@ export default async function KasaPage({ params, searchParams }: { params: Promi
       role={role}
       publicHref={`/randevu/${tenant.sector}/${tenantId}`}
       title="Kasa"
+      hideTitle
     >
-      <KasaView tenantId={tenantId} view={view} sekme={sekme} donem={donem} kategori={sp.kategori ?? ""} q={sp.q ?? ""} staff={staff.map((s) => ({ id: s.id, name: s.name }))} services={services} products={products} customers={customers} personel={sp.personel ?? ""} />
+      <KasaView tenantId={tenantId} view={view} overview={overview} sekme={sekme} donem={donem} kategori={sp.kategori ?? ""} q={sp.q ?? ""} staff={staff.map((s) => ({ id: s.id, name: s.name }))} services={services} products={products} customers={customers} personel={sp.personel ?? ""} />
     </PanelShell>
   );
 }
