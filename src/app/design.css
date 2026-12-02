@@ -2943,8 +2943,8 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
 @media (max-width: 640px) { .dv .dr .ap-actions .ap-danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, var(--line)); } }
 
 /* ===== Personel avatarı: fotoğraf ve çevrimiçi gradyan halka (2026-12-02) ===== */
-.sav { position: relative; flex: none; display: inline-grid; place-items: center; width: var(--sav, 44px); height: var(--sav, 44px); border-radius: 999px; isolation: isolate; }
-.sav > img, .sav__ini { position: relative; z-index: 1; width: 100%; height: 100%; border-radius: 999px; object-fit: cover; object-position: center 22%; }
+.sav { position: relative; flex: none; display: inline-grid; grid-template: var(--sav, 44px) / var(--sav, 44px); place-items: center; width: var(--sav, 44px); height: var(--sav, 44px); border-radius: 999px; isolation: isolate; }
+.sav > img, .sav__ini { position: relative; z-index: 1; width: var(--sav, 44px); height: var(--sav, 44px); min-width: 0; min-height: 0; max-width: none; border-radius: 999px; object-fit: cover; object-position: center 22%; }
 .sav__ini { display: grid; place-items: center; background: #0E3A47; color: #fff; font-size: calc(var(--sav, 44px) * .34); font-weight: 800; letter-spacing: .02em; }
 .sav.is-online::before { content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 999px; background: conic-gradient(#17B8A6, #6FE0C2, #F2B84B, #EC806E, #A78BFA, #17B8A6); animation: sav-spin 3.2s linear infinite, sav-glow 2.4s ease-in-out infinite; }
 .sav.is-online::after { content: ""; position: absolute; inset: -1.5px; z-index: 0; border-radius: 999px; background: var(--surface); }
