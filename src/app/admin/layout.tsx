@@ -29,16 +29,18 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             (SELECT count(*)::int FROM reviews WHERE status = 'pending') AS reviews`,
   ))).rows[0];
   const groups: NavGroup[] = [
-    { label: "Genel", links: [{ href: "/admin", label: "Genel bakış" }, { href: "/admin/raporlar", label: "Raporlar" }, { href: "/admin/kayitlar", label: "İşlem kayıtları" }] },
-    { label: "Firmalar", links: [
-      { href: "/admin/isletmeler", label: "İşletmeler", badge: c.tenants }, { href: "/admin/abonelikler", label: "Abonelikler" }, { href: "/admin/kullanicilar", label: "Kullanıcılar" },
-      { href: "/admin/kategoriler", label: "Kategoriler" }, { href: "/admin/rezervasyonlar", label: "Rezervasyonlar" },
+    { label: "Genel bakış", icon: "home", href: "/admin" },
+    { label: "Raporlar", icon: "chart", href: "/admin/raporlar" },
+    { label: "İşletmeler", icon: "store", badge: c.tenants, links: [
+      { href: "/admin/isletmeler", label: "Firmalar ve onaylar", badge: c.tenants }, { href: "/admin/abonelikler", label: "Abonelikler" },
+      { href: "/admin/kullanicilar", label: "Kullanıcılar" }, { href: "/admin/rezervasyonlar", label: "Rezervasyonlar" },
     ] },
-    { label: "Gelir", links: [{ href: "/admin/odemeler", label: "Ödemeler" }, { href: "/admin/paketler", label: "Paketler" }, { href: "/admin/komisyonlar", label: "Komisyonlar" }, { href: "/admin/kampanyalar", label: "Kampanyalar" }] },
-    { label: "Platform", links: [
-      { href: "/admin/moduller", label: "Modüller" }, { href: "/admin/yorumlar", label: "Yorumlar", badge: c.reviews }, { href: "/admin/bildirimler", label: "Bildirimler" }, { href: "/admin/destek", label: "Destek", badge: c.tickets },
+    { label: "Gelir", icon: "wallet", links: [{ href: "/admin/odemeler", label: "Ödemeler" }, { href: "/admin/paketler", label: "Paketler" }, { href: "/admin/komisyonlar", label: "Komisyonlar" }, { href: "/admin/kampanyalar", label: "Kampanyalar" }] },
+    { label: "İletişim", icon: "chat", badge: c.tickets + c.reviews, links: [
+      { href: "/admin/destek", label: "Destek talepleri", badge: c.tickets }, { href: "/admin/yorumlar", label: "Yorumlar", badge: c.reviews }, { href: "/admin/bildirimler", label: "Duyurular" },
     ] },
-    { label: "Site", links: [{ href: "/admin/ayarlar", label: "Genel ayarlar" }, { href: "/admin/site", label: "Tema ve logo" }, { href: "/admin/icerik", label: "Ön sayfa ve menüler" }, { href: "/admin/sayfalar", label: "Sayfalar" }] },
+    { label: "Site", icon: "layout", links: [{ href: "/admin/sayfalar", label: "Sayfalar" }, { href: "/admin/icerik", label: "Ön sayfa ve menüler" }, { href: "/admin/site", label: "Tema ve logo" }] },
+    { label: "Sistem", icon: "gear", links: [{ href: "/admin/ayarlar", label: "Genel ayarlar" }, { href: "/admin/kategoriler", label: "Kategoriler" }, { href: "/admin/moduller", label: "Modüller" }, { href: "/admin/kayitlar", label: "İşlem kayıtları" }] },
   ];
   return (
     <AdminFrame
