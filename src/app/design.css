@@ -2515,3 +2515,24 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
   .ip .cd-card__head > div { flex: 1 1 calc(100% - 56px); }
   .ip .cd-card__head > .btn { margin-left: 52px; }
 }
+
+/* Tahsilat hesabı (IBAN) */
+.pa-form { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.pa-form__foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; }
+.pa-form__foot p { margin: 0 auto 0 0; }
+.cd-iban { display: grid; gap: 8px; padding: 14px; border-radius: 14px; background: var(--subtle); }
+.cd-iban__top { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .8rem; font-weight: 700; }
+.cd-iban__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cd-iban code { font-family: inherit; font-size: 1rem; font-weight: 800; letter-spacing: .02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cd-iban small { color: var(--muted); }
+.cd-scope { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cd-scope li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--subtle); font-size: .92rem; }
+.cd-scope svg { flex: none; margin-top: 2px; color: var(--teal-ink); }
+.cd-scope small { margin-left: auto; color: var(--muted); white-space: nowrap; }
+.cd-team { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--subtle) 60%, var(--surface)); }
+.cd-team__avs { display: flex; flex: none; }
+.cd-team__avs i { display: grid; place-items: center; width: 34px; height: 34px; margin-left: -8px; border: 2px solid var(--surface); border-radius: 999px; background: #0E3A47; color: #fff; font-size: .72rem; font-style: normal; font-weight: 800; }
+.cd-team__avs i:first-child { margin-left: 0; }
+.cd-team__text { display: grid; flex: 1; min-width: 0; }
+.cd-team__text strong, .cd-team__text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-team__text small { color: var(--muted); font-size: .8rem; }

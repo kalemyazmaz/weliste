@@ -16,8 +16,9 @@ const METHOD: Record<string, string> = { nakit: "Nakit", kart: "Kart", havale: "
 
 type Row = { key: number; title: string; dueDate: string; amountTl: string };
 
-export function InstallmentPlan({ tenantId, phone, name, plan, canEdit, maskPhones, onCollect }: {
+export function InstallmentPlan({ tenantId, phone, name, plan, canEdit, maskPhones, onCollect, payAccount = null }: {
   tenantId: string; phone: string; name: string; plan: Plan | null; canEdit: boolean; maskPhones: boolean; onCollect: () => void;
+  payAccount?: { iban: string; holder: string; bank: string } | null;
 }) {
   const router = useRouter();
   const [data, setData] = useState<Plan | null>(plan);
@@ -61,7 +62,8 @@ export function InstallmentPlan({ tenantId, phone, name, plan, canEdit, maskPhon
 
   const remind = (i: Plan["items"][number]) => {
     const left = i.amountTl - i.paidTl;
-    const text = `Merhaba ${name.split(" ")[0] || ""}, ${i.title} için ${day(i.dueDate)} vadeli ${TL(left)} ödemenizi hatırlatmak isteriz.`;
+    const iban = payAccount ? `\n\nHavale/EFT: ${payAccount.iban.replace(/(.{4})/g, "$1 ").trim()}\nAlıcı: ${payAccount.holder}${payAccount.bank ? ` (${payAccount.bank})` : ""}` : "";
+    const text = `Merhaba ${name.split(" ")[0] || ""}, ${i.title} için ${day(i.dueDate)} vadeli ${TL(left)} ödemenizi hatırlatmak isteriz.${iban}`;
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
   };
 

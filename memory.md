@@ -343,3 +343,5 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - Paket alanları (services): kind (paket/hizmet), duration_type (tam=600 dk, yarim=300 dk, saatlik), deposit_tl (fiyatı aşamaz), vat_rate (0/1/10/20), vat_included, deliverables (en fazla 20). Müşteri sayfasında teslim ürünleri her zaman, KDV ve kapora yalnızca fiyatlar açıksa görünür.
 - Müşteri profili: event_date, venue, tags (en fazla 12). Gönderilmeyen alanlar korunur. Birleştirmede boş hedefe taşınır.
 - Testler 105/105.
+- Stüdyo tahsilat hesabı (2026-12-02): `tenant_profiles.pay_iban/pay_holder/pay_bank`, `src/lib/pay-account.ts`. Yalnızca TR IBAN (mod 97 kontrolü), hesap sahibi zorunlu. Sahip Ayarlar → "Tahsilat hesabı" bölümünden girer. Müşteri finans sekmesinde kopyala düğmesiyle ve taksit hatırlatma mesajında görünür. Denetim kaydında IBAN kısaltılmış tutulur.
+- Müşteri detayı genel bakış: "Hizmet paketi kapsamı" (sıradaki, yoksa en son randevunun hizmetinin kapsamı ve teslim ürünleri; hizmet adıyla eşlenir) ve atanan ekip.

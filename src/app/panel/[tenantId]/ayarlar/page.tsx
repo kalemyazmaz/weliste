@@ -11,6 +11,8 @@ import { getTenant, listAudit } from "@/lib/service";
 import { getProfile, minToClock } from "@/lib/workspace";
 import { listMembers } from "@/lib/members";
 import { SettingsManager } from "./SettingsManager";
+import { PayAccountForm } from "./PayAccountForm";
+import { getPayAccount } from "@/lib/pay-account";
 import { PanelShell } from "@/components/panel-shell";
 import { SECTORS, type SectorKey } from "@/lib/sectors";
 
@@ -75,6 +77,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
         profile={profile}
         days={days}
       />
+      {role === "owner" && <PayAccountForm tenantId={tenantId} initial={await getPayAccount(db, tenantId)} />}
     </PanelShell>
   );
 }

@@ -2171,6 +2171,23 @@ test("services: package kind, duration type, deposit, VAT and deliverables; omit
   assert.deepEqual([s.kind, s.durationType, s.vatRate, s.deliverables.length], ["hizmet", "saatlik", 0, 0]);
 });
 
+test("pay account: Turkish IBAN with mod-97 check, holder required, owner-only storage per tenant", async () => {
+  const { normalizeIban, savePayAccount, getPayAccount, formatIban } = await import("../src/lib/pay-account");
+  assert.equal(normalizeIban("tr33 0006 1005 1978 6457 8413 26"), "TR330006100519786457841326");
+  assert.equal(normalizeIban("TR330006100519786457841327"), null, "kontrol hanesi hatalı");
+  assert.equal(normalizeIban("DE89370400440532013000"), null, "yalnızca TR");
+  assert.equal(normalizeIban(""), "");
+  await seedTenant(db, "iban-1", "IBAN Stüdyo");
+  await expectAppError(savePayAccount(db, "iban-1", { iban: "TR330006100519786457841326", holder: "" }), 422, "validation");
+  await savePayAccount(db, "iban-1", { iban: "TR33 0006 1005 1978 6457 8413 26", holder: "IBAN Stüdyo Ltd.", bank: "Garanti BBVA" }, "o");
+  const a = await getPayAccount(db, "iban-1");
+  assert.equal(a.iban, "TR330006100519786457841326");
+  assert.equal(formatIban(a.iban), "TR33 0006 1005 1978 6457 8413 26");
+  assert.equal((await getPayAccount(db, "t-a")).iban, "", "diğer işletme göremez");
+  const audits = await listAudit(db, "iban-1");
+  assert.ok(audits.some((x) => x.action === "profile.pay_account" && !JSON.stringify(x).includes("0519786457")), "denetim kaydında IBAN'ın tamamı yok");
+});
+
 async function main() {
   await setup();
   let failed = 0;

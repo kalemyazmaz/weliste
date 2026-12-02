@@ -25,15 +25,22 @@ const I = {
   phone: "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z",
   mail: "M4 4h16v16H4zM4 6l8 7 8-7", cake: "M4 21h16M5 21v-7h14v7M12 14V9M12 6V5", wallet: "M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8H5a2 2 0 0 1-2-2zM16 14h2",
   pin: "M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+  bank: "M3 21h18M5 21V10M19 21V10M12 3 3 8h18zM9 21v-6M15 21v-6",
+  pkg: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8", check: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6", box: "M4 7h16v13H4zM2 4h20v3H2zM10 11h4",
   doc: "M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5", note: "M4 4h16v12H8l-4 4zM8 9h8M8 12h5", clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
 };
 const initials = (n: string) => { const w = n.trim().split(/\s+/).filter(Boolean); return w.length >= 2 ? `${w[0][0]} & ${w[w.length - 1][0]}`.toLocaleUpperCase("tr-TR").replace(" & ", "") : (w[0]?.[0] ?? "M").toLocaleUpperCase("tr-TR"); };
 
-export function CustomerDetailView({ tenantId, detail: d, account, contracts, lifetime, isOwner, notes, staffNames, services, products, maskPhones, plan, canPlan }: {
+export function CustomerDetailView({ tenantId, detail: d, account, contracts, lifetime, isOwner, notes, staffNames, services, products, maskPhones, plan, canPlan, pkg, team, payAccount }: {
   tenantId: string; detail: Detail; account: Account; contracts: Contract[]; lifetime: number | null; isOwner: boolean; notes: boolean;
   staffNames: Record<string, string>; services: CatalogItem[]; products: CatalogItem[] | null;
   maskPhones: boolean; plan: Plan | null; canPlan: boolean;
+  pkg: { name: string; upcoming: boolean; priceTl: number | null; features: string[]; deliverables: Array<{ name: string; qty: string }> } | null;
+  team: Array<{ name: string; role: string; color: string }>;
+  payAccount: { iban: string; holder: string; bank: string } | null;
 }) {
+  const [copied, setCopied] = useState(false);
+  const copyIban = async () => { if (!payAccount) return; try { await navigator.clipboard.writeText(payAccount.iban); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setCopied(false); } };
   const phoneText = maskPhones ? maskPhone(d.phone) : phoneLabel(d.phone);
   const mapHref = d.venue ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d.venue)}` : null;
   const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
@@ -119,6 +126,24 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
       {tab === "genel" && (
         <div className="cd-grid">
           <div className="cd-main">
+            {pkg && (
+              <section className="ks-card">
+                <header className="cd-card__head"><span className="cd-ico" aria-hidden="true"><Svg d={I.pkg} /></span><div><h2>Hizmet paketi kapsamı</h2><p>{pkg.name}{pkg.priceTl ? ` · ${TL(pkg.priceTl)}` : ""}</p></div>{pkg.upcoming && <span className="cr-chip cr-chip--ok">Aktif paket</span>}</header>
+                {pkg.features.length === 0 && pkg.deliverables.length === 0 ? <p className="ca-muted">Bu paket için kapsam girilmemiş. Hizmetler sayfasından kapsam ve teslim ürünlerini ekleyebilirsiniz.</p> : (
+                  <ul className="cd-scope">
+                    {pkg.features.map((f, i) => <li key={`f${i}`}><Svg d={I.check} />{f}</li>)}
+                    {pkg.deliverables.map((x, i) => <li key={`d${i}`}><Svg d={I.box} /><span>{x.name}</span>{x.qty && <small>{x.qty}</small>}</li>)}
+                  </ul>
+                )}
+                {team.length > 0 && (
+                  <div className="cd-team">
+                    <span className="cd-team__avs" aria-hidden="true">{team.slice(0, 3).map((t) => <i key={t.name} style={t.color ? { background: t.color } : undefined}>{t.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toLocaleUpperCase("tr-TR")}</i>)}</span>
+                    <span className="cd-team__text"><strong>{team.map((t) => t.name).join(" & ")}</strong><small>{team.map((t) => t.role || "Personel").join(" · ")}</small></span>
+                    <Link className="btn btn--ghost btn--sm" href={`/panel/${tenantId}/randevular`}>Takvimde gör</Link>
+                  </div>
+                )}
+              </section>
+            )}
             <section className="ks-card">
               <header className="cd-card__head"><span className="cd-ico"><Svg d={I.cal} /></span><div><h2>Randevular</h2><p>Yaklaşan ve geçmiş randevular</p></div><span className="cd-count">{d.history.length} kayıt</span></header>
               {d.history.length === 0 ? <p className="ca-muted">Henüz randevu yok.</p> : (
@@ -203,7 +228,16 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
           <header className="cd-card__head"><span className="cd-ico"><Svg d={I.wallet} /></span><div><h2>Finans ve ödemeler</h2><p>Açık bakiye, satışlar ve ödeme geçmişi</p></div>
             <span className="cr-acts__row"><button type="button" className="btn btn--ghost btn--sm" onClick={() => setMode("satis")}>Satış yap</button><button type="button" className="btn btn--primary btn--sm" onClick={() => setMode("tahsilat")}>Tahsilat yap</button></span>
           </header>
-          <InstallmentPlan tenantId={tenantId} phone={d.phone} name={d.name} plan={plan} canEdit={canPlan} maskPhones={maskPhones} onCollect={() => { setMode("tahsilat"); requestAnimationFrame(() => document.getElementById("cd-account")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
+          <InstallmentPlan tenantId={tenantId} phone={d.phone} name={d.name} plan={plan} canEdit={canPlan} maskPhones={maskPhones} payAccount={payAccount} onCollect={() => { setMode("tahsilat"); requestAnimationFrame(() => document.getElementById("cd-account")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
+          {payAccount && (
+            <section className="ks-card">
+              <header className="cd-card__head"><span className="cd-ico" aria-hidden="true"><Svg d={I.bank} /></span><div><h2>Stüdyo tahsilat hesabı</h2><p>Havale/EFT için müşteriyle paylaşın</p></div></header>
+              <div className="cd-iban">
+                <div className="cd-iban__top"><span>{payAccount.holder}</span><span>{payAccount.bank}</span></div>
+                <div className="cd-iban__row"><code>{payAccount.iban.replace(/(.{4})/g, "$1 ").trim()}</code><button type="button" className="btn btn--ghost btn--sm" onClick={copyIban} aria-live="polite">{copied ? "Kopyalandı" : "Kopyala"}</button></div>
+              </div>
+            </section>
+          )}
           <div id="cd-account" />
           <CustomerAccount tenantId={tenantId} phone={d.phone} name={d.name} mode={mode} setMode={setMode} services={services} products={products} onBalance={(n) => { setBalance(n); }} />
         </section>

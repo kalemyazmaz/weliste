@@ -1,3 +1,4 @@
+import { getPayAccount } from "@/lib/pay-account";
 import { permsFor } from "@/lib/staff-perms";
 import { getInstallmentPlan } from "@/lib/installments";
 import { cookies } from "next/headers";
@@ -46,6 +47,18 @@ export default async function CustomerPage({ params }: { params: Promise<{ tenan
     ? Number((await withTenant(db, tenantId, (tx) => tx.query<{ t: string }>("SELECT COALESCE(sum(amount_tl), 0)::text AS t FROM ledger_entries WHERE kind = 'gelir' AND customer_phone = $1", [phone]))).rows[0].t)
     : null;
   const staffNames = Object.fromEntries(staff.map((s) => [s.id, s.name]));
+  // Paket kapsamı: sıradaki randevunun (yoksa iptal edilmemiş en son randevunun) hizmeti. Ekip: iptal edilmemiş randevulardaki personel.
+  const live = detail.history.filter((h) => h.status !== "iptal");
+  const upcoming = live.filter((h) => h.status === "onaylandi" && new Date(h.startsAt).getTime() > Date.now()).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const focus = upcoming[0] ?? live[0] ?? null;
+  const svc = focus ? services.find((x) => x.name === focus.serviceName) : undefined;
+  const pkg = focus ? {
+    name: focus.serviceName, upcoming: upcoming.length > 0, priceTl: svc?.priceTl ?? null,
+    features: svc?.features ?? [], deliverables: svc?.deliverables ?? [],
+  } : null;
+  const teamIds = [...new Set([...upcoming, ...live].map((h) => h.staffId).filter((x): x is string => Boolean(x)))];
+  const team = teamIds.map((id) => staff.find((x) => x.id === id)).filter(Boolean).map((x) => ({ name: x!.name, role: x!.role, color: x!.color }));
+  const payAccount = await getPayAccount(db, tenantId);
 
   return (
     <PanelShell tenantId={tenantId} tenantName={tenant.name} sectorLabel={SECTORS[tenant.sector].label} current="musteriler" modules={modules} role={role}
@@ -64,6 +77,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ tenan
         maskPhones={perms.hidePhones}
         plan={plan}
         canPlan={perms.finance}
+        pkg={pkg}
+        team={team}
+        payAccount={payAccount.iban ? payAccount : null}
       />
     </PanelShell>
   );

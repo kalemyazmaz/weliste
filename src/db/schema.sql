@@ -1060,3 +1060,8 @@ BEGIN
     GRANT SELECT, INSERT, UPDATE, DELETE ON customer_installments TO organiza_app;
   END IF;
 END $$;
+
+-- Stüdyo tahsilat hesabı (IBAN): müşteri finans ekranında ve ödeme hatırlatmasında gösterilir (2026-12-02).
+ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS pay_iban text NOT NULL DEFAULT '' CHECK (pay_iban = '' OR pay_iban ~ '^TR[0-9]{24}$');
+ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS pay_holder text NOT NULL DEFAULT '' CHECK (char_length(pay_holder) <= 120);
+ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS pay_bank text NOT NULL DEFAULT '' CHECK (char_length(pay_bank) <= 60);
