@@ -33,7 +33,7 @@ export interface DashMoney {
   monthExpense: number;
   prevMonthIncome: number;
   months: Array<{ key: string; income: number; expense: number }>;
-  recent: Array<{ id: string; kind: "gelir" | "gider"; category: string; amount: number; occurredAt: string }>;
+  recent: Array<{ id: string; kind: "gelir" | "gider"; category: string; description: string; method: string; amount: number; occurredAt: string }>;
 }
 export interface DashItem { id: string; title: string; subtitle: string; date: string | null; badge?: string }
 export interface Dashboard {
@@ -103,7 +103,7 @@ export async function getDashboard(
         [new Date(dayStart).toISOString()],
       );
       const recent = await tx.query<Record<string, unknown>>(
-        "SELECT id, kind, category, amount_tl, occurred_at FROM ledger_entries ORDER BY occurred_at DESC LIMIT 5",
+        "SELECT id, kind, category, description, method, amount_tl, occurred_at FROM ledger_entries ORDER BY occurred_at DESC LIMIT 5",
       );
       const months = Array.from({ length: 6 }, (_, i) => ({ key: monthStart(today, i - 5).slice(0, 7), income: 0, expense: 0 }));
       for (const r of monthly.rows) {
@@ -116,7 +116,7 @@ export async function getDashboard(
         monthExpense: months[5].expense,
         prevMonthIncome: months[4].income,
         months,
-        recent: recent.rows.map((r) => ({ id: String(r.id), kind: r.kind as "gelir" | "gider", category: String(r.category), amount: Number(r.amount_tl), occurredAt: new Date(r.occurred_at as string).toISOString() })),
+        recent: recent.rows.map((r) => ({ id: String(r.id), kind: r.kind as "gelir" | "gider", category: String(r.category), description: String(r.description ?? ""), method: String(r.method ?? ""), amount: Number(r.amount_tl), occurredAt: new Date(r.occurred_at as string).toISOString() })),
       };
     }
 

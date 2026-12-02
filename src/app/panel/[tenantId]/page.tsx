@@ -16,6 +16,7 @@ import { PanelIcon } from "@/components/panel-icons";
 export const dynamic = "force-dynamic";
 
 const TL = (n: number) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(n);
+const METHOD: Record<string, string> = { nakit: "Nakit", kart: "Kart", havale: "Havale" };
 const TL_SHORT = (n: number) => (n >= 1000 ? `₺${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format(n / 1000)}B` : `₺${Math.round(n)}`);
 const CLOCK = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
 const DAY_SHORT = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", weekday: "short", timeZone: "Europe/Istanbul" });
@@ -33,9 +34,10 @@ const waLink = (phone: string) => {
   return `https://wa.me/${d.startsWith("90") ? d : `90${d.replace(/^0/, "")}`}`;
 };
 
-function Kpi({ icon, label, value, note, tone }: { icon: string; label: string; value: string; note?: string; tone?: "up" | "down" }) {
+function Kpi({ icon, label, value, note, tone, className, badge }: { icon: string; label: string; value: string; note?: string; tone?: "up" | "down"; className?: string; badge?: { text: string; down?: boolean } }) {
   return (
-    <div className="db-kpi">
+    <div className={`db-kpi${className ? ` ${className}` : ""}`}>
+      {badge && <span className={`db-kpi__badge${badge.down ? " is-down" : ""}`}>{badge.text}</span>}
       <span className="db-kpi__label"><span className="db-ico"><PanelIcon name={icon} size={16} /></span>{label}</span>
       <strong className="db-kpi__value">{value}</strong>
       {note && <span className="db-kpi__note">{tone && <span className={`db-delta db-delta--${tone}`}>{tone === "up" ? "↑" : "↓"}</span>}{note}</span>}
@@ -91,11 +93,12 @@ function ItemRow({ i, icon = "calendar" }: { i: DashItem; icon?: string }) {
   );
 }
 
-function Empty({ text }: { text: string }) {
+function Empty({ text, hint }: { text: string; hint?: string }) {
   return (
     <div className="db-empty">
       <span className="db-empty__ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
       <span>{text}</span>
+      {hint && <small className="db-empty__hint">{hint}</small>}
     </div>
   );
 }
@@ -191,6 +194,15 @@ export default async function OverviewPage({ params }: { params: Promise<{ tenan
             <p className="db-hero__hello">{d.greeting}, {d.name}</p>
             <p className="db-hero__title">{headline}</p>
             <p className="db-hero__date">{DATE_LONG.format(new Date())}</p>
+            {/* Mobil: sıradaki iş ve sayılar tek şeritte (Stitch "Mobil Genel Bakış"). */}
+            <p className="db-hero__pill">
+              <PanelIcon name="calendar" size={16} />
+              <span>{eventLed
+                ? (nextItem ? `${nextItem.date ? `${dateOnly(nextItem.date)} · ` : ""}${nextItem.title}` : "Planlı kayıt yok")
+                : next ? `${CLOCK.format(new Date(next.startsAt))} · ${next.customerName}` : "Sırada randevu yok"}</span>
+              {!eventLed && <><i aria-hidden="true">•</i><span>{d.todayCount} bugün</span><i aria-hidden="true">•</i><span>{d.weekCount} bu hafta</span></>}
+              {d.inquiries ? <><i aria-hidden="true">•</i><b>{d.inquiries.count} yeni talep</b></> : isOwner && d.pendingReviews > 0 ? <><i aria-hidden="true">•</i><b>{d.pendingReviews} bekleyen onay</b></> : null}
+            </p>
             <div className="db-hero__actions">
               <Link href={primary.href} className="db-btn db-btn--light">{primary.label}</Link>
               {eventLed && d.inquiries && <Link href={`${base}/teklifler`} className="db-btn db-btn--ghost">Teklif talepleri</Link>}
@@ -236,15 +248,16 @@ export default async function OverviewPage({ params }: { params: Promise<{ tenan
             </>
           ) : (
             <>
-              <Kpi icon="calendar" label="Bugün randevu" value={String(d.todayCount)} />
+              <Kpi icon="calendar" label="Bugün randevu" value={String(d.todayCount)} note={d.todayCount ? "planlandı" : "Planlanmış randevu yok"} />
               <Kpi icon="users" label="Bu hafta randevu" value={String(d.weekCount)} note="önümüzdeki 7 gün" />
             </>
           )}
           {m ? (
             <>
-              <Kpi icon="wallet" label="Bugün gelir" value={TL(m.todayIncome)} />
-              <Kpi icon="chart" label="Bu ay gelir" value={TL(m.monthIncome)} note={change === null ? "geçen ay kayıt yok" : `%${Math.abs(change)} geçen aya göre`} tone={change === null ? undefined : change >= 0 ? "up" : "down"} />
-              <Kpi icon="wallet" label="Bu ay net" value={TL(m.monthIncome - m.monthExpense)} note={`${TL(m.monthExpense)} gider`} />
+              <Kpi icon="wallet" label="Bugün gelir" value={TL(m.todayIncome)} note={m.todayIncome > 0 ? "Tahsil edildi" : "Henüz tahsilat yok"} />
+              <Kpi className="db-kpi--wide-only" icon="chart" label="Bu ay gelir" value={TL(m.monthIncome)} note={change === null ? "geçen ay kayıt yok" : `%${Math.abs(change)} geçen aya göre`} tone={change === null ? undefined : change >= 0 ? "up" : "down"} />
+              <Kpi icon="chart" label="Bu ay net" value={TL(m.monthIncome - m.monthExpense)} note={`${TL(m.monthExpense)} gider`}
+                badge={change === null ? undefined : { text: `Gelir ${change >= 0 ? "+" : "−"}%${Math.abs(change)}`, down: change < 0 }} />
             </>
           ) : d.sector && !eventLed ? (
             <Kpi icon="store" label={d.sector.title} value={String(d.sector.count)} note={d.sector.countLabel} />
@@ -254,13 +267,13 @@ export default async function OverviewPage({ params }: { params: Promise<{ tenan
         <div className="db-grid">
           <section className="db-card">
             <CardHead title="Bugünkü randevular" href={`${base}/randevular`} linkLabel="Takvime git" />
-            {d.todayList.length ? <ul className="db-list">{d.todayList.slice(0, 6).map((a) => <ApptRow key={a.id} a={a} />)}</ul> : <Empty text="Bugün için randevu yok." />}
+            {d.todayList.length ? <ul className="db-list">{d.todayList.slice(0, 6).map((a) => <ApptRow key={a.id} a={a} />)}</ul> : <Empty text="Bugün için randevu yok." hint="Ajandanız bugün sakin." />}
             {d.todayList.length > 6 && <Link href={`${base}/randevular`} className="db-more db-more--foot">+{d.todayList.length - 6} randevu daha</Link>}
           </section>
 
           <section className="db-card">
             <CardHead title="Yaklaşan randevular" href={`${base}/randevular`} />
-            {d.upcoming.length ? <ul className="db-list">{d.upcoming.map((a) => <ApptRow key={a.id} a={a} showDay />)}</ul> : <Empty text="Önümüzdeki 7 günde randevu yok." />}
+            {d.upcoming.length ? <ul className="db-list">{d.upcoming.map((a) => <ApptRow key={a.id} a={a} showDay />)}</ul> : <Empty text="Önümüzdeki 7 günde randevu yok." hint="Rezervasyon bağlantınızı müşterilerle paylaşabilirsiniz." />}
           </section>
 
           {m && (
@@ -273,11 +286,15 @@ export default async function OverviewPage({ params }: { params: Promise<{ tenan
                   const inPct = sum > 0 ? Math.round((m.monthIncome / sum) * 100) : 0;
                   return (
                     <div className="db-flow">
-                      <div className="db-flow__head"><span>Bu ay nakit akışı</span><strong className={m.monthIncome - m.monthExpense < 0 ? "is-due" : ""}>{TL(m.monthIncome - m.monthExpense)}</strong></div>
+                      <div className="db-flow__head"><span>Aylık nakit akışı</span><strong>{TL(m.monthIncome)} / {TL(m.monthExpense)}</strong></div>
                       <span className="db-flow__bar" role="img" aria-label={sum > 0 ? `Gelir %${inPct}, gider %${100 - inPct}` : "Bu ay hareket yok"}>
                         {sum > 0 && <><i className="is-in" style={{ flexGrow: m.monthIncome }} /><i className="is-out" style={{ flexGrow: m.monthExpense }} /></>}
                       </span>
-                      <div className="db-flow__legend"><span><i className="is-in" />Gelir {TL_SHORT(m.monthIncome)}{sum > 0 ? ` · %${inPct}` : ""}</span><span><i className="is-out" />Gider {TL_SHORT(m.monthExpense)}{sum > 0 ? ` · %${100 - inPct}` : ""}</span></div>
+                      <div className="db-flow__legend">
+                        <span>%{sum > 0 ? inPct : 0} Tahsilat</span>
+                        <b className={m.monthIncome - m.monthExpense < 0 ? "is-due" : ""}>Net kâr: {TL(m.monthIncome - m.monthExpense)}{m.monthIncome > 0 ? ` (%${Math.round(((m.monthIncome - m.monthExpense) / m.monthIncome) * 100)})` : ""}</b>
+                        <span>%{sum > 0 ? 100 - inPct : 0} Harcama</span>
+                      </div>
                     </div>
                   );
                 })()}
@@ -288,17 +305,21 @@ export default async function OverviewPage({ params }: { params: Promise<{ tenan
                     <ul className="db-list">
                       {m.recent.map((r) => (
                         <li key={r.id} className="db-tx">
-                          <span className={`db-tx__dot db-tx__dot--${r.kind === "gelir" ? "in" : "out"}`} aria-hidden="true" />
-                          <div className="db-appt__body"><strong>{r.category}</strong><span>{DAY_SHORT.format(new Date(r.occurredAt))}</span></div>
-                          <strong className="db-tx__amt">{r.kind === "gelir" ? "+" : "−"}{TL(r.amount)}<span className="sr-only">{r.kind}</span></strong>
+                          <span className={`db-tx__dot db-tx__dot--${r.kind === "gelir" ? "in" : "out"}`} aria-hidden="true"><PanelIcon name={r.kind === "gelir" ? "in" : "out"} size={16} /></span>
+                          <div className="db-appt__body"><strong>{r.description || r.category}</strong><span>{DAY_SHORT.format(new Date(r.occurredAt))}{METHOD[r.method] ? ` • ${METHOD[r.method]}` : ""}{r.description ? ` • ${r.category}` : ""}</span></div>
+                          <strong className={`db-tx__amt is-${r.kind === "gelir" ? "in" : "out"}`}>{r.kind === "gelir" ? "+" : "−"}{TL(r.amount)}<span className="sr-only">{r.kind}</span></strong>
                         </li>
                       ))}
                     </ul>
                   ) : <Empty text="Henüz kasa hareketi yok." />}
                   <p className="db-mini">Bu ay: <strong>{TL_SHORT(m.monthIncome)}</strong> gelir, <strong>{TL_SHORT(m.monthExpense)}</strong> gider</p>
+                  <Link href={`${base}/kasa?donem=ay`} className="db-allfin">Tüm finans hareketlerini listele</Link>
                 </div>
               </div>
             </section>
+          )}
+          {m && change !== null && (
+            <p className="db-insight"><PanelIcon name="chart" size={16} />Bu ayın geliri geçen aya göre <b className={change < 0 ? "is-down" : ""}>%{Math.abs(change)} {change >= 0 ? "artış" : "düşüş"}</b> gösteriyor.</p>
           )}
 
           {d.sector && (

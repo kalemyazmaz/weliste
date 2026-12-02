@@ -2654,3 +2654,56 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
   .ks-filters > input { flex: 1 1 100%; min-width: 0; }
   .ks-filters > select { flex: 1 1 0; min-width: 0; }
 }
+
+/* ===== Özet: Stitch mobil genel bakışa göre (2026-12-02) ===== */
+.db-tx { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; }
+.db-tx__dot { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; }
+.db-tx__dot--in { background: var(--ok-soft); color: var(--teal-ink); }
+.db-tx__dot--out { background: color-mix(in srgb, var(--err) 12%, var(--surface)); color: var(--err); }
+.db-tx__amt.is-in { color: var(--teal-ink); }
+.db-tx__amt.is-out { color: var(--err); }
+.db-allfin { display: block; margin-top: 4px; padding: 12px; border-radius: 12px; background: var(--subtle); color: var(--text); font-weight: 700; text-align: center; text-decoration: none; }
+.db-allfin:hover { background: color-mix(in srgb, var(--subtle) 70%, var(--line)); }
+.db-insight { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--subtle); font-size: .9rem; grid-column: 1 / -1; }
+.db-insight svg { color: var(--teal-ink); }
+.db-insight b { color: var(--teal-ink); }
+.db-insight b.is-down { color: var(--warn); }
+.db-kpi { position: relative; }
+.db-kpi__badge { position: absolute; right: 14px; bottom: 14px; padding: 3px 10px; border-radius: 999px; background: var(--ok-soft); color: var(--teal-ink); font-size: .76rem; font-weight: 800; }
+.db-kpi__badge.is-down { background: var(--gold-100); color: var(--warn); }
+.db-empty__hint { color: var(--muted); font-size: .82rem; }
+.db-hero__pill { display: none; }
+
+@media (max-width: 640px) {
+  .db-hero { padding: 20px; }
+  .db-hero__main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 10px; }
+  .db-hero__hello { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 8px; }
+  .db-hero__hello::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--mint); }
+  .db-hero__date { grid-column: 2; grid-row: 1; margin: 0; font-size: .8rem; opacity: .75; }
+  .db-hero__title { grid-column: 1 / -1; grid-row: 2; margin-top: 8px; font-size: 1.6rem; }
+  .db-hero__pill { grid-column: 1 / -1; grid-row: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 14px 0 0; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, .18); color: #E6EEF0; font-size: .84rem; }
+  .db-hero__pill svg { color: #9ED9C8; }
+  .db-hero__pill i { color: rgba(255, 255, 255, .45); font-style: normal; }
+  .db-hero__pill b { color: #E6C78E; font-weight: 600; }
+  .db-hero__actions { grid-column: 1 / -1; grid-row: 4; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 16px; }
+  .db-hero__actions > * { flex: none; }
+  .db-hero__side { display: none; }
+  .db-kpi--wide-only { display: none; }
+  .db-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-kpi { min-height: 128px; align-content: space-between; padding: 14px; }
+  .db-kpi:last-child:nth-child(odd) { grid-column: auto; }
+  .db-kpi__label { justify-content: space-between; flex-direction: row-reverse; }
+  .db-kpi__value { font-size: 1.6rem; }
+  .db-kpi__note { font-size: .74rem; }
+  .db-kpi:has(.db-kpi__badge) .db-kpi__note { padding-right: 84px; }
+  .db-card .db-empty { margin-top: 4px; padding: 22px 14px; border-radius: 14px; background: var(--subtle); color: var(--text); }
+  .db-card .db-empty__ico { background: var(--surface); }
+  .db-flow { padding: 12px 14px; border-radius: 14px; background: var(--subtle); }
+  .db-flow__head strong { font-size: .95rem; }
+  .db-flow__legend { align-items: center; font-size: .74rem; }
+  .db-flow__legend b { color: var(--teal-ink); font-weight: 700; }
+  .db-flow__legend b.is-due { color: var(--err); }
+  .db-mini { display: none; }
+}
+@media (max-width: 640px) { .db-flow .db-flow__bar { background: color-mix(in srgb, var(--line) 80%, var(--surface)); } }
+@media (min-width: 641px) { .db-kpi__badge { display: none; } }
