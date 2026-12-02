@@ -1,3 +1,4 @@
+import { maskPhone, permsFor } from "@/lib/staff-perms";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -85,7 +86,9 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
   const user = token ? await currentUser(db, token) : null;
   if (!user) redirect(`/giris?next=${encodeURIComponent(`/panel/${tenantId}/raporlar`)}`);
   const role = await membershipRole(db, user.id, tenantId);
-  if (role !== "owner") notFound();
+  if (!role) notFound();
+  const perms = await permsFor(db, tenantId, user.id, role);
+  if (!perms.finance) notFound();
   const tenant = await getTenant(db, tenantId);
   if (!tenant) notFound();
   const modules = await getModules(db, tenantId);
@@ -112,7 +115,7 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
             <p className="rp-sub">Gelir, randevu, personel ve müşteri analizleriniz.</p>
           </div>
           <div className="rp-actions ap-head__actions">
-            <a className="btn btn--ghost btn--sm" href={`/api/tenants/${tenantId}/reports/export?${q}`} download>Excel indir</a>
+            {!perms.hidePhones && <a className="btn btn--ghost btn--sm" href={`/api/tenants/${tenantId}/reports/export?${q}`} download>Excel indir</a>}
             <PrintReport />
           </div>
         </div>
@@ -254,11 +257,11 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
           <h3>En çok ödeme yapan müşteriler</h3>
           {c.top.length ? (
             <table className="rp-table"><thead><tr><th>Müşteri</th><th>Telefon</th><th>Randevu</th><th>Ödeme</th></tr></thead>
-              <tbody>{c.top.map((x) => <tr key={x.phone}><td>{x.name || "İsimsiz"}</td><td>+{x.phone}</td><td>{x.visits}</td><td>{TL(x.paid)}</td></tr>)}</tbody></table>
+              <tbody>{c.top.map((x) => <tr key={x.phone}><td>{x.name || "İsimsiz"}</td><td>{perms.hidePhones ? maskPhone(x.phone) : `+${x.phone}`}</td><td>{x.visits}</td><td>{TL(x.paid)}</td></tr>)}</tbody></table>
           ) : <p className="ca-muted">Bu dönemde müşteri hareketi yok.</p>}
         </section>
 
-        <ImportPanel tenantId={tenantId} />
+        {perms.owner && <ImportPanel tenantId={tenantId} />}
       </div>
     </PanelShell>
   );

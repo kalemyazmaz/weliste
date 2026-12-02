@@ -5,12 +5,14 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CustomerNote } from "./CustomerNote";
 import { PhotoField } from "./PhotoField";
+import { maskPhone } from "@/lib/phone-mask";
 import { DATE_TIME_FMT, STATUS, initial, phoneLabel } from "./format";
 import { CustomerAccount, type AccountMode, type CatalogItem } from "./CustomerAccount";
 import { CustomerContracts } from "./CustomerContracts";
 
 interface Detail {
   phone: string; name: string; email: string; birthDate: string | null; gender: string; photo: string | null; createdAt: string | null; note: string;
+  eventDate: string | null; venue: string; tags: string[];
   history: Array<{ id: string; serviceName: string; startsAt: string; status: string; staffId: string | null }>;
 }
 
@@ -18,9 +20,9 @@ const input = { padding: "9px 10px", borderRadius: 10, border: "1px solid var(--
 const label = { display: "grid", gap: 4, fontSize: ".82rem", color: "var(--muted)" } as const;
 
 // Müşteri detay penceresi: profil, düzenleme, not ve randevu geçmişi.
-export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, services, products, onClose }: {
+export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, services, products, onClose, maskPhones = false }: {
   tenantId: string; phone: string; isOwner: boolean; staffNames: Record<string, string>; notes: boolean;
-  services: CatalogItem[]; products: CatalogItem[] | null; onClose: () => void;
+  services: CatalogItem[]; products: CatalogItem[] | null; onClose: () => void; maskPhones?: boolean;
 }) {
   const [tab, setTab] = useState<"randevu" | "hesap" | "sozlesme">("randevu");
   const [accMode, setAccMode] = useState<AccountMode>("ozet");
@@ -79,7 +81,8 @@ export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, ser
     setBusy(true); setError(null);
     const res = await fetch(`/api/tenants/${tenantId}/customers/${phone}`, {
       method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: f.get("name"), email: f.get("email"), birthDate: f.get("birthDate"), gender: f.get("gender"), photo }),
+      body: JSON.stringify({ name: f.get("name"), email: f.get("email"), birthDate: f.get("birthDate"), gender: f.get("gender"), photo,
+        eventDate: f.get("eventDate") || null, venue: f.get("venue") ?? "", tags: String(f.get("tags") ?? "").split(",") }),
     });
     setBusy(false);
     if (!res.ok) { setError("Kaydedilemedi. Alanları kontrol edin."); return; }
@@ -135,7 +138,7 @@ export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, ser
               )}
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <a href={waHref} target="_blank" rel="noopener noreferrer" style={{ padding: "8px 14px", borderRadius: 10, background: "#25d366", color: "#0B2E13", textDecoration: "none", fontWeight: 700 }}>WhatsApp</a>
+                {!maskPhones && <a href={waHref} target="_blank" rel="noopener noreferrer" style={{ padding: "8px 14px", borderRadius: 10, background: "#25d366", color: "#0B2E13", textDecoration: "none", fontWeight: 700 }}>WhatsApp</a>}
                 {!editing && <button type="button" onClick={() => setEditing(true)} style={{ padding: "8px 14px", borderRadius: 10, border: "1px solid var(--line)", background: "transparent", color: "var(--text)", cursor: "pointer" }}>Düzenle</button>}
               </div>
 
@@ -144,6 +147,9 @@ export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, ser
                   <PhotoField value={photo} onChange={setPhoto} />
                   <label style={label}>Ad soyad<input name="name" defaultValue={d.name} maxLength={120} style={input} /></label>
                   <label style={label}>E-posta<input name="email" type="email" defaultValue={d.email} style={input} /></label>
+                  <label style={label}>Düğün / etkinlik tarihi<input name="eventDate" type="date" defaultValue={d.eventDate ?? ""} style={input} /></label>
+                  <label style={label}>Mekân<input name="venue" defaultValue={d.venue} maxLength={160} placeholder="Korupark Botanik Bahçesi" style={input} /></label>
+                  <label style={label}>Etiketler<input name="tags" defaultValue={d.tags.join(", ")} placeholder="VIP, Doğal ışık, Drone" style={input} /><small style={{ color: "var(--muted)", fontWeight: 400 }}>Virgülle ayırın, en fazla 12.</small></label>
                   <label style={label}>Doğum tarihi<input name="birthDate" type="date" defaultValue={d.birthDate ?? ""} style={input} /></label>
                   <label style={label}>Cinsiyet
                     <select name="gender" defaultValue={d.gender} style={input}>
@@ -161,7 +167,10 @@ export function CustomerModal({ tenantId, phone, isOwner, staffNames, notes, ser
                 </form>
               ) : (
                 <dl style={{ display: "grid", gap: 0, margin: 0, borderRadius: 14, background: "var(--subtle)", overflow: "hidden" }}>
-                  <Field l="Telefon" v={phoneLabel(d.phone)} />
+                  <Field l="Telefon" v={maskPhones ? maskPhone(d.phone) : phoneLabel(d.phone)} />
+                  <Field l="Etkinlik tarihi" v={d.eventDate ? new Date(`${d.eventDate}T12:00:00+03:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Istanbul" }) : "—"} />
+                  <Field l="Mekân" v={d.venue || "—"} />
+                  {d.tags.length > 0 && <Field l="Etiketler" v={d.tags.map((t) => `#${t}`).join(" ")} />}
                   <Field l="E-posta" v={d.email || "—"} />
                   <Field l="Doğum tarihi" v={d.birthDate ? new Date(`${d.birthDate}T12:00:00+03:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Istanbul" }) : "Belirtilmemiş"} />
                   <Field l="Cinsiyet" v={({ kadin: "Kadın", erkek: "Erkek", belirtilmemis: "Belirtmek istemiyorum" } as Record<string, string>)[d.gender] ?? "Belirtilmemiş"} />

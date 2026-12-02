@@ -18,7 +18,8 @@ import { AppointmentCalendar, type View } from "./AppointmentCalendar";
 import { ReminderList } from "./ReminderList";
 import { PanelShell } from "@/components/panel-shell";
 import { listQueuedReminders, queueReminders } from "@/lib/reminders";
-import { scopeFor } from "@/lib/scope";
+import { ALL_SCOPE, scopeFor } from "@/lib/scope";
+import { permsFor } from "@/lib/staff-perms";
 
 export const dynamic = "force-dynamic";
 
@@ -53,8 +54,11 @@ export default async function AppointmentsPage({ params, searchParams }: { param
   if (!user) redirect(`/giris?next=${encodeURIComponent(`/panel/${tenantId}/randevular`)}`);
 
   const role = await membershipRole(db, user.id, tenantId);
-  const scope = await scopeFor(db, tenantId, user.id, role!);
   if (!role) notFound();
+  const scope = await scopeFor(db, tenantId, user.id, role);
+  // "Tüm takvimi görsün" yetkisi: okuma kapsamı genişler, yazma kapsamı (scope) aynı kalır.
+  const perms = await permsFor(db, tenantId, user.id, role);
+  const viewScope = perms.viewAll ? ALL_SCOPE : scope;
   const tenant = await getTenant(db, tenantId);
   const modules = await getModules(db, tenantId);
   if (!tenant) notFound();
@@ -63,7 +67,7 @@ export default async function AppointmentsPage({ params, searchParams }: { param
   const day = gun && /^\d{4}-\d{2}-\d{2}$/.test(gun) && !Number.isNaN(new Date(`${gun}T12:00:00+03:00`).getTime()) ? gun : today;
   const range = rangeFor(view, day);
   const [items, services, staff, profile, products, customers] = await Promise.all([
-    listAppointmentsRange(db, tenantId, range.from, range.to, scope),
+    listAppointmentsRange(db, tenantId, range.from, range.to, viewScope),
     listServices(db, tenantId),
     listStaff(db, tenantId),
     getProfile(db, tenantId),
@@ -72,7 +76,7 @@ export default async function AppointmentsPage({ params, searchParams }: { param
   ]);
   // Haftalık özet (bugünün haftası): bugün ve hafta sayısı, doluluk = randevu dakikası / (açık dakika × aktif personel).
   const weekRange = rangeFor("hafta", today);
-  const weekItems = view === "hafta" && range.from === weekRange.from ? items : await listAppointmentsRange(db, tenantId, weekRange.from, weekRange.to, scope);
+  const weekItems = view === "hafta" && range.from === weekRange.from ? items : await listAppointmentsRange(db, tenantId, weekRange.from, weekRange.to, viewScope);
   const live = weekItems.filter((a) => a.status !== "iptal");
   const dayKey = (iso: string) => DAY_KEY.format(new Date(iso));
   let openMin = 0;
@@ -80,7 +84,7 @@ export default async function AppointmentsPage({ params, searchParams }: { param
     const h = profile.dayHours[new Date(`${d}T12:00:00+03:00`).getUTCDay()];
     if (h) openMin += h.close - h.open;
   }
-  const capacity = openMin * (scope.all ? Math.max(1, staff.filter((x) => x.active).length) : 1);
+  const capacity = openMin * (viewScope.all ? Math.max(1, staff.filter((x) => x.active).length) : 1);
   const booked = live.reduce((sum, a) => sum + (new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime()) / 60000, 0);
   const week = {
     from: weekRange.from, to: weekRange.to,
@@ -89,6 +93,21 @@ export default async function AppointmentsPage({ params, searchParams }: { param
     occupancy: capacity > 0 ? Math.min(1, booked / capacity) : null,
   };
   const todayFlow = weekItems.filter((a) => dayKey(a.startsAt) === today);
+  // Mobil hafta şeridi: seçili günün haftası; her gün için doluluk (müsait / kısmen / dolu / kapalı).
+  const stripRange = rangeFor("hafta", day);
+  const stripItems = stripRange.from === range.from && view === "hafta" ? items
+    : stripRange.from === weekRange.from ? weekItems
+    : await listAppointmentsRange(db, tenantId, stripRange.from, stripRange.to, viewScope);
+  const heads = viewScope.all ? Math.max(1, staff.filter((x) => x.active).length) : 1;
+  const strip: Array<{ day: string; load: "kapali" | "bos" | "kismen" | "dolu"; count: number }> = [];
+  for (let d = stripRange.from; d < stripRange.to; d = shiftDay(d, 1)) {
+    const h = profile.dayHours[new Date(`${d}T12:00:00+03:00`).getUTCDay()];
+    const dayLive = stripItems.filter((a) => a.status !== "iptal" && dayKey(a.startsAt) === d);
+    const mins = dayLive.reduce((sum, a) => sum + (new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime()) / 60000, 0);
+    const cap = h ? (h.close - h.open) * heads : 0;
+    const load = !h ? "kapali" : mins === 0 ? "bos" : cap > 0 && mins / cap >= 0.8 ? "dolu" : "kismen";
+    strip.push({ day: d, load, count: dayLive.length });
+  }
   const notes = await listNotes(db, tenantId, 20);
   // Teklif talepleri yalnızca bu modülün olduğu sektörlerde (düğün salonu, organizasyon).
   const inquiries = moduleAppliesTo("venue_inquiries", tenant.sector) && modules.venue_inquiries !== false
@@ -97,6 +116,13 @@ export default async function AppointmentsPage({ params, searchParams }: { param
   // Yaklaşan randevuların hatırlatmaları kuyruğa alınır; bekleyenler panelde listelenir.
   await queueReminders(db, tenantId);
   const reminders = await listQueuedReminders(db, tenantId, scope);
+  // Personel rengi ve salt okunur işaret (kendi kaydı olmayan randevular, sahip dışında).
+  const colorOf = new Map(staff.map((x) => [x.id, x.color]));
+  const decorate = <T extends { staffId: string | null }>(a: T) => ({
+    ...a,
+    staffColor: (a.staffId && colorOf.get(a.staffId)) || "",
+    readOnly: !scope.all && a.staffId !== scope.staffId,
+  });
   const sectorLabel = tenant.sector && isSectorKey(tenant.sector) ? SECTORS[tenant.sector].label : null;
 
   return (
@@ -125,21 +151,24 @@ export default async function AppointmentsPage({ params, searchParams }: { param
             today={today}
             rangeFrom={range.from}
             rangeTo={range.to}
-            items={items}
+            items={items.map(decorate)}
             services={services.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, priceTl: s.priceTl }))}
             staff={staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
             products={products}
             customers={customers.map((c) => ({ phone: c.phone, name: c.name }))}
             dayHours={profile.dayHours}
             ownStaffOnly={!scope.all}
+            staffFilter={viewScope.all}
             week={week}
-            todayFlow={todayFlow}
+            strip={strip}
+            todayFlow={todayFlow.map(decorate)}
+            maskPhones={perms.hidePhones}
             notes={notes}
             inquiries={inquiries}
             initialPhone={initialPhone}
             initialName={initialName}
           />
-          {modules.reminders && <ReminderList tenantId={tenantId} items={reminders} />}
+          {modules.reminders && !perms.hidePhones && <ReminderList tenantId={tenantId} items={reminders} />}
         </>
       )}
     </PanelShell>

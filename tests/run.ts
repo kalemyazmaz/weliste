@@ -2058,6 +2058,119 @@ test("tiff: uncompressed RGB with DPI tags; RGBA bands are written row by row", 
   assert.deepEqual(spreadPixels("30x60", { dpi: 300, bleedMm: 3 }), { width: 7157, height: 3614 });
 });
 
+// ---------- Taksit planı, müşteri etkinlik bilgileri, personel yetkileri, paket alanları (2026-12-02) ----------
+test("installments: payments are applied oldest-due first; statuses and plan replace", async () => {
+  const { allocate, getInstallmentPlan, saveInstallmentPlan } = await import("../src/lib/installments");
+  const rows = [
+    { id: "a", title: "Kapora", dueDate: "2026-10-20", amountTl: 15000 },
+    { id: "b", title: "2. dilim", dueDate: "2026-11-05", amountTl: 10000 },
+    { id: "c", title: "Kalan", dueDate: "2026-12-10", amountTl: 9500 },
+  ];
+  const r = allocate(rows, 20000, "2026-12-02");
+  assert.deepEqual(r.map((x) => [x.status, x.paidTl]), [["odendi", 15000], ["gecikti", 5000], ["bekliyor", 0]], "kısmi ödenmiş ve vadesi geçmiş dilim gecikmiştir");
+  assert.deepEqual(allocate(rows, 40000, "2026-12-02").map((x) => x.status), ["odendi", "odendi", "odendi"], "fazla ödeme dilimleri aşmaz");
+
+  const { createCustomer } = await import("../src/lib/customers");
+  await seedTenant(db, "ip-1", "Taksit Stüdyo");
+  await createCustomer(db, "ip-1", { name: "Zeynep Aydın", phone: "05324119024" }, "a");
+  const phone = "905324119024";
+  await expectAppError(saveInstallmentPlan(db, "ip-1", phone, { items: [{ title: "", dueDate: "2026-13-01", amountTl: -1 }] }), 422, "validation");
+  await saveInstallmentPlan(db, "ip-1", phone, { items: rows.map((x) => ({ title: x.title, dueDate: x.dueDate, amountTl: String(x.amountTl) })) }, "a");
+  await withTenant(db, "ip-1", (tx) => tx.query(
+    "INSERT INTO ledger_entries (id, tenant_id, kind, category, amount_tl, method, customer_phone, receipt_no) VALUES ('le-1', 'ip-1', 'gelir', 'Tahsilat', 18000, 'havale', $1, 'SS-1'), ('le-2', 'ip-1', 'gider', 'Kira', 9999, 'nakit', NULL, 'SS-2')",
+    [phone]));
+  const plan = await getInstallmentPlan(db, "ip-1", phone);
+  assert.ok(plan);
+  assert.equal(plan.totalTl, 34500);
+  assert.equal(plan.receivedTl, 18000, "yalnızca bu müşterinin gelirleri sayılır");
+  assert.equal(plan.coveredTl, 18000);
+  assert.equal(plan.remainingTl, 16500);
+  assert.equal(plan.items[0].status, "odendi");
+  assert.equal(plan.nextDue?.title, "2. dilim");
+  assert.equal(plan.lastPayment?.method, "havale");
+  // Başka işletme bu planı göremez (RLS).
+  const other = await getInstallmentPlan(db, "t-a", phone);
+  assert.deepEqual([other?.items.length ?? 0, other?.receivedTl ?? 0], [0, 0], "diğer işletmenin dilim ve ödemeleri görünmez");
+  await saveInstallmentPlan(db, "ip-1", phone, { items: [] }, "a");
+  assert.equal((await getInstallmentPlan(db, "ip-1", phone))!.items.length, 0, "boş liste planı siler");
+});
+
+test("customers: event date, venue and tags are saved, kept when omitted and merged", async () => {
+  const { createCustomer, saveCustomerProfile, getCustomerDetail, mergeCustomers } = await import("../src/lib/customers");
+  await seedTenant(db, "ev-1", "Etkinlik Stüdyo");
+  await createCustomer(db, "ev-1", { name: "Caner", phone: "05320000001" }, "a");
+  await createCustomer(db, "ev-1", { name: "Caner 2", phone: "05320000002" }, "a");
+  await saveCustomerProfile(db, "ev-1", "905320000001", { name: "Caner", eventDate: "2027-07-18", venue: "Korupark Botanik Bahçesi", tags: "VIP, #Drone, VIP" }, "a");
+  let d = await getCustomerDetail(db, "ev-1", "905320000001");
+  assert.equal(d!.eventDate, "2027-07-18");
+  assert.equal(d!.venue, "Korupark Botanik Bahçesi");
+  assert.deepEqual(d!.tags, ["VIP", "Drone"], "tekrar ve # temizlenir");
+  // Eski istemci yalnızca temel alanları gönderir: etkinlik bilgileri korunur.
+  await saveCustomerProfile(db, "ev-1", "905320000001", { name: "Caner Aydın", email: "" }, "a");
+  d = await getCustomerDetail(db, "ev-1", "905320000001");
+  assert.equal(d!.name, "Caner Aydın");
+  assert.equal(d!.eventDate, "2027-07-18");
+  assert.deepEqual(d!.tags, ["VIP", "Drone"]);
+  await expectAppError(saveCustomerProfile(db, "ev-1", "905320000001", { name: "x", eventDate: "18.07.2027" }), 422, "validation");
+  await expectAppError(saveCustomerProfile(db, "ev-1", "905320000001", { name: "x", tags: Array.from({ length: 13 }, (_, i) => `t${i}`) }), 422, "validation");
+  await saveCustomerProfile(db, "ev-1", "905320000002", { name: "Caner 2", eventDate: null, venue: "", tags: [] }, "a");
+  await mergeCustomers(db, "ev-1", "905320000001", "905320000002", "a");
+  d = await getCustomerDetail(db, "ev-1", "905320000002");
+  assert.equal(d!.eventDate, "2027-07-18", "boş hedefe kaynaktaki etkinlik bilgisi taşınır");
+  assert.equal(d!.venue, "Korupark Botanik Bahçesi");
+});
+
+test("staff permissions: color, view-all, finance and hidden phones; inactive or unlinked staff gets nothing", async () => {
+  const { permsFor, assertFinance, maskPhone } = await import("../src/lib/staff-perms");
+  const { updateStaff } = await import("../src/lib/workspace");
+  await seedTenant(db, "sp-1", "Yetki Stüdyo");
+  const uid = await createUser(db, "yetki-personel@example.com", "sifre-yetki-123");
+  await db.transaction((tx) => tx.query("INSERT INTO memberships (tenant_id, user_id, role) VALUES ('sp-1', $1, 'staff')", [uid]));
+  await addStaff(db, "sp-1", { name: "Caner Korkmaz", role: "Fotoğrafçı", color: "#0E3A47", finance: true });
+  const st = (await listStaff(db, "sp-1"))[0];
+  assert.equal(st.color, "#0E3A47");
+  assert.equal(st.finance, true);
+  assert.equal(st.viewAll, false);
+  await expectAppError(updateStaff(db, "sp-1", st.id, { color: "red" }), 422, "validation");
+  let p = await permsFor(db, "sp-1", uid, "staff");
+  assert.equal(p.finance, false, "hesap bağlı değilse yetki yok");
+  await updateStaff(db, "sp-1", st.id, { userId: uid, viewAll: true, hidePhones: true }, "o");
+  p = await permsFor(db, "sp-1", uid, "staff");
+  assert.deepEqual([p.viewAll, p.finance, p.hidePhones, p.staffId], [true, true, true, st.id]);
+  assert.equal((await listStaff(db, "sp-1"))[0].color, "#0E3A47", "gönderilmeyen renk korunur");
+  await updateStaff(db, "sp-1", st.id, { finance: false }, "o");
+  await expectAppError(assertFinance(db, "sp-1", uid, "staff"), 403, "forbidden");
+  await updateStaff(db, "sp-1", st.id, { active: false, finance: true }, "o");
+  assert.equal((await permsFor(db, "sp-1", uid, "staff")).finance, false, "pasif personel yetkisiz");
+  assert.equal((await permsFor(db, "sp-1", uid, "owner")).finance, true);
+  assert.equal(maskPhone("905321234567"), "+90 532 *** ** 67");
+  const audits = await listAudit(db, "sp-1");
+  assert.ok(audits.some((a) => a.action === "staff.update" && JSON.stringify(a).includes("permsBefore")), "yetki değişikliği denetim kaydına yazılır");
+});
+
+test("services: package kind, duration type, deposit, VAT and deliverables; omitted fields are kept", async () => {
+  const { updateService } = await import("../src/lib/workspace");
+  await seedTenant(db, "pk-1", "Paket Stüdyo");
+  await expectAppError(addService(db, "pk-1", { name: "VIP Paket", priceTl: 1000, durationMin: 600, depositTl: 2000 }), 422, "validation");
+  await expectAppError(addService(db, "pk-1", { name: "VIP Paket", priceTl: 1000, durationMin: 600, vatRate: 18 }), 422, "validation");
+  await addService(db, "pk-1", {
+    name: "VIP Düğün Hikayesi", priceTl: 38500, durationMin: 600, kind: "paket", durationType: "tam", depositTl: "10000", vatRate: 20, vatIncluded: true,
+    deliverables: [{ name: "35×65 cm panoramik albüm", qty: "25 yaprak" }, { name: "", qty: "boş satır atılır" }],
+  });
+  let s = (await listServices(db, "pk-1"))[0];
+  assert.deepEqual([s.kind, s.durationType, s.depositTl, s.vatRate, s.vatIncluded], ["paket", "tam", 10000, 20, true]);
+  assert.deepEqual(s.deliverables, [{ name: "35×65 cm panoramik albüm", qty: "25 yaprak" }]);
+  // Satış anahtarı gibi kısmi güncellemeler yeni alanları silmez.
+  await updateService(db, "pk-1", s.id, { name: s.name, priceTl: s.priceTl, durationMin: s.durationMin, active: false });
+  s = (await listServices(db, "pk-1"))[0];
+  assert.equal(s.active, false);
+  assert.equal(s.depositTl, 10000);
+  assert.equal(s.deliverables.length, 1);
+  await updateService(db, "pk-1", s.id, { name: s.name, priceTl: s.priceTl, durationMin: 60, kind: "hizmet", durationType: "saatlik", vatRate: 0, deliverables: [] });
+  s = (await listServices(db, "pk-1"))[0];
+  assert.deepEqual([s.kind, s.durationType, s.vatRate, s.deliverables.length], ["hizmet", "saatlik", 0, 0]);
+});
+
 async function main() {
   await setup();
   let failed = 0;

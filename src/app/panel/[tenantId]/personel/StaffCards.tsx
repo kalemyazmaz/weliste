@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { StaffOverviewRow, StaffSummary } from "@/lib/staff-overview";
 import { EarningsDrawer } from "./EarningsDrawer";
+import { STAFF_COLORS } from "@/lib/staff-colors";
 
 // Personel & ekip (Stitch): göstergeler, haftalık görev dağılımı, ekip tablosu (görev ilerlemesi, çalışma modeli, ödeme ve gelir),
 // aktiflik anahtarı ve düzenleme çekmecesi. Para bilgileri yalnızca sahibe gösterilir.
@@ -106,7 +107,7 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
             return (
               <div key={s.id} className={`sf-tr cr-row${isOwner ? "" : " is-basic"}${s.active ? "" : " is-off"}`} role="row">
                 <div className="cr-who" role="cell">
-                  <span className="sf-av sf-av--lg" aria-hidden="true">{initials(s.name)}</span>
+                  <span className="sf-av sf-av--lg" aria-hidden="true" style={s.color ? { background: s.color } : undefined}>{initials(s.name)}</span>
                   <span className="cr-who__text"><strong>{s.name}</strong><small>{s.role || "Personel"}{email ? ` · ${email}` : " · Hesap bağlı değil"}</small></span>
                 </div>
                 <div role="cell"><span className={`cr-chip cr-chip--${m.tone}`}>{payroll || isOwner ? m.label : "—"}</span></div>
@@ -145,6 +146,7 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
 
 function StaffDrawer({ base, item, members, onClose, onSaved }: { base: string; item: StaffOverviewRow | null; members: Member[]; onClose: () => void; onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [color, setColor] = useState(item?.color ?? "");
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -156,7 +158,8 @@ function StaffDrawer({ base, item, members, onClose, onSaved }: { base: string; 
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     setBusy(true); setError(null);
-    const err = await api(item ? `${base}/${item.id}` : base, item ? "PATCH" : "POST", item ? { name: f.get("name"), role: f.get("role"), userId: f.get("userId") || null } : { name: f.get("name"), role: f.get("role") });
+    const extra = { color, viewAll: f.get("viewAll") === "on", finance: f.get("finance") === "on", hidePhones: f.get("hidePhones") === "on" };
+    const err = await api(item ? `${base}/${item.id}` : base, item ? "PATCH" : "POST", item ? { name: f.get("name"), role: f.get("role"), userId: f.get("userId") || null, ...extra } : { name: f.get("name"), role: f.get("role"), ...extra });
     setBusy(false);
     if (err) setError(err); else onSaved();
   }
@@ -182,6 +185,26 @@ function StaffDrawer({ base, item, members, onClose, onSaved }: { base: string; 
                 </label>
               )}
               {item && <p className="ca-muted">Ekip üyelerini Ayarlar → Ekip bölümünden davet edebilirsiniz. Maaş ve prim planı aşağıdaki "Maaş ve prim planları" bölümündedir.</p>}
+            </section>
+            <section className="dr-sec">
+              <h3 className="dr-sec__title">Takvim rengi</h3>
+              <p className="ca-muted">Randevu takviminde bu personelin işleri seçilen renkle işaretlenir.</p>
+              <div className="sf-colors" role="radiogroup" aria-label="Takvim rengi">
+                <button type="button" role="radio" aria-checked={color === ""} className="sf-color is-none" onClick={() => setColor("")} title="Varsayılan">—</button>
+                {STAFF_COLORS.map((c) => (
+                  <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={c} className="sf-color" style={{ background: c }} onClick={() => setColor(c)} />
+                ))}
+              </div>
+            </section>
+            <section className="dr-sec">
+              <h3 className="dr-sec__title">Panel yetkileri</h3>
+              <p className="ca-muted">Yalnızca panel hesabı bağlı personel için geçerlidir. Kapalıyken personel yalnızca kendisine atanan randevuları ve müşterileri görür.</p>
+              <label className="sf-perm"><span><strong>Tüm stüdyo takvimini görsün</strong><small>Diğer personelin randevularını görür; değiştiremez, iptal edemez, tahsilat alamaz.</small></span>
+                <span className="sv-switch"><input type="checkbox" name="viewAll" defaultChecked={item?.viewAll ?? false} /><span aria-hidden="true" /></span></label>
+              <label className="sf-perm"><span><strong>Kasa ve raporları görsün</strong><small>Kasa ve raporlara erişir, gelir/gider ekler, taksit planı düzenler. Personel ödemeleri yine yalnızca sizde.</small></span>
+                <span className="sv-switch"><input type="checkbox" name="finance" defaultChecked={item?.finance ?? false} /><span aria-hidden="true" /></span></label>
+              <label className="sf-perm"><span><strong>Müşteri telefonlarını gizle</strong><small>Telefonlar maskeli görünür; arama, WhatsApp ve hatırlatma bağlantıları kapanır.</small></span>
+                <span className="sv-switch"><input type="checkbox" name="hidePhones" defaultChecked={item?.hidePhones ?? false} /><span aria-hidden="true" /></span></label>
             </section>
             {error && <p role="alert" className="ap-error">{error}</p>}
           </form>

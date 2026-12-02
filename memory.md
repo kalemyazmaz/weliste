@@ -324,3 +324,22 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 
 - Geri yükleme betiği: `scripts/restore-db.ts`. Yedek dökümü `veritabani/*.jsonl` + `_manifest.json`. Boş veritabanına yükleme ve satır sayısı doğrulaması test edildi (37 tablo, 440 satır, içerik farkı yok).
 - Yedek konumu: masaüstünde `weliste-yedek-20261104-0555` klasörü ve `weliste-tam-yedek-20261104-0555.zip` (betikten önce alındı; betik yedek dosyasında yoktu).
+
+## Mobil panel düzeni (2026-12-02, kullanıcı onayı: "mobil düzenle başla")
+
+- Stitch mobil ekranlarına göre yalnızca düzen uygulandı. Yeni iş kuralları (taksit planı, personel yetkileri, ödül merdiveni, hedef, banka hesapları, ödeme linki, e-Arşiv) bu işe dahil değil ve karar bekliyor.
+- Alt menü: Özet, Randevular, Müşteriler, Kasa, Menü. Kasa yalnızca sahip ve kasa modülü açıksa görünür.
+- Mobil "+" düğmesi (`src/components/panel-nav.tsx`) her panel sayfasında var. Menüsünde Yeni randevu, Tahsilat al, Gider ekle (yalnızca sahip) ve Yeni müşteri bulunur. Sayfalar formu adres parametresiyle açar: `randevular?yeni=1`, `kasa?ekle=gelir|gider`, `musteriler?ekle=1`; `n` parametresi aynı sayfada tekrar açmak içindir.
+- Randevularda mobil hafta şeridi, günlük doluluğu gösterir (Müsait / Kısmen / Dolu). "Dolu" eşiği: randevu dakikası ≥ açık dakika × aktif personel × 0,8.
+- Mobil kurallar `src/app/design.css` sonundaki "Mobil düzen" bloğunda: 899 px altı (çubuk, "+" düğmesi, şerit) ve 640 px altı (kompakt kartlar).
+
+## Taksit planı, personel yetkileri, paket alanları, müşteri etkinlik bilgisi (2026-12-02, kullanıcı kararları)
+
+- Taksit planı (`customer_installments`, `src/lib/installments.ts`): dilimler elle işaretlenmez. Müşterinin kasaya giren gelirleri (`ledger_entries` kind=gelir, customer_phone) vadesi en eski dilimden başlayarak dağıtılır (kullanıcı kararı: "Ödemelerden otomatik"). Planı sahip ya da kasa yetkili personel düzenler; müşteriyi görebilen ekip okur.
+- Personel yetkileri (`staff.view_all`, `finance`, `hide_phones`, `color`; `src/lib/staff-perms.ts`). Yalnızca panel hesabı bağlı ve aktif personelde geçerlidir.
+  - "Tüm takvimi görsün": diğer personelin randevularını yalnızca görür; değiştiremez, iptal edemez, tahsilat alamaz (kullanıcı kararı). Okuma kapsamı genişler, yazma kapsamı (`scopeFor`) aynı kalır.
+  - "Kasa ve raporları görsün": kasa, raporlar ve gelir/gider ekleme (kullanıcı kararı: "Görsün ve kayıt eklesin"). Personel ödemesi (staffId'li gider), Personel sekmesi, maaş planları ve Excel içe aktarma yalnızca sahipte.
+  - "Telefonları gizle": maskeleme ekran düzeyindedir. Müşteri kimliği telefon olduğu için adreslerde (`/musteriler/<telefon>`) numara hâlâ görünür. Bu personel Excel raporu indiremez; hatırlatma listesini göremez.
+- Paket alanları (services): kind (paket/hizmet), duration_type (tam=600 dk, yarim=300 dk, saatlik), deposit_tl (fiyatı aşamaz), vat_rate (0/1/10/20), vat_included, deliverables (en fazla 20). Müşteri sayfasında teslim ürünleri her zaman, KDV ve kapora yalnızca fiyatlar açıksa görünür.
+- Müşteri profili: event_date, venue, tags (en fazla 12). Gönderilmeyen alanlar korunur. Birleştirmede boş hedefe taşınır.
+- Testler 105/105.

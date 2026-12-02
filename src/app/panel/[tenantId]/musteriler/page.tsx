@@ -1,3 +1,4 @@
+import { permsFor } from "@/lib/staff-perms";
 import { getModules } from "@/lib/modules";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -36,6 +37,7 @@ export default async function CustomersPage({ params }: { params: Promise<{ tena
     modules.products ? listProducts(db, tenantId) : Promise.resolve(null),
   ]);
   const staffNames = Object.fromEntries(staff.map((s) => [s.id, s.name]));
+  const perms = await permsFor(db, tenantId, user.id, role);
 
   return (
     <PanelShell
@@ -49,7 +51,7 @@ export default async function CustomersPage({ params }: { params: Promise<{ tena
       title="Müşterilerim"
       hideTitle
     >
-      <CustomersView tenantId={tenantId} customers={portfolio.rows} summary={portfolio.summary} staffNames={staffNames} isOwner={role === "owner"} notes={modules.notes} services={services.map((s) => ({ id: s.id, name: s.name, priceTl: s.priceTl }))} products={products} />
+      <CustomersView tenantId={tenantId} customers={portfolio.rows} summary={portfolio.summary} staffNames={staffNames} isOwner={role === "owner"} maskPhones={perms.hidePhones} notes={modules.notes} services={services.map((s) => ({ id: s.id, name: s.name, priceTl: s.priceTl }))} products={products} />
     </PanelShell>
   );
 }

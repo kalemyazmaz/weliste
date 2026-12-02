@@ -1,3 +1,4 @@
+import { permsFor } from "@/lib/staff-perms";
 import { getModules } from "@/lib/modules";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -17,7 +18,7 @@ import { getKasaOverview } from "@/lib/kasa-overview";
 
 export const dynamic = "force-dynamic";
 
-// Kasa: gelir ve gider defteri. Yalnızca sahip görür.
+// Kasa: gelir ve gider defteri. Sahip ve kasa yetkisi açık personel görür.
 export default async function KasaPage({ params, searchParams }: { params: Promise<{ tenantId: string }>; searchParams: Promise<{ sekme?: string; donem?: string; kategori?: string; q?: string; personel?: string }> }) {
   const { tenantId } = await params;
   const sp = await searchParams;
@@ -27,7 +28,8 @@ export default async function KasaPage({ params, searchParams }: { params: Promi
   if (!user) redirect(`/giris?next=${encodeURIComponent(`/panel/${tenantId}/kasa`)}`);
   const role = await membershipRole(db, user.id, tenantId);
   if (!role) notFound();
-  if (role !== "owner") notFound();
+  const perms = await permsFor(db, tenantId, user.id, role);
+  if (!perms.finance) notFound();
   const tenant = await getTenant(db, tenantId);
   const modules = await getModules(db, tenantId);
   if (!modules.ledger) notFound();
@@ -35,9 +37,10 @@ export default async function KasaPage({ params, searchParams }: { params: Promi
 
   // Vadesi gelen maaş ve prim ödemeleri kasaya yazılır (dönem başına bir kez).
   if (modules.payroll) await runDuePayroll(db, tenantId);
-  const sekme = (["tumu", "gelir", "gider", "personel"] as Sekme[]).includes(sp.sekme as Sekme) ? (sp.sekme as Sekme) : "tumu";
+  const tabs: Sekme[] = perms.owner ? ["tumu", "gelir", "gider", "personel"] : ["tumu", "gelir", "gider"];
+  const sekme = tabs.includes(sp.sekme as Sekme) ? (sp.sekme as Sekme) : "tumu";
   const donem = (DONEMLER as string[]).includes(sp.donem ?? "") ? (sp.donem as Donem) : "bugun";
-  const view = await listLedger(db, tenantId, { sekme, donem, category: sp.kategori, q: sp.q, personelId: sp.personel });
+  const view = await listLedger(db, tenantId, { sekme, donem, category: sp.kategori, q: sp.q, personelId: perms.owner ? sp.personel : undefined });
   const staff = await listStaff(db, tenantId);
   const services = await listServices(db, tenantId);
   const products = modules.products ? await listProducts(db, tenantId) : [];
@@ -56,7 +59,7 @@ export default async function KasaPage({ params, searchParams }: { params: Promi
       title="Kasa"
       hideTitle
     >
-      <KasaView tenantId={tenantId} view={view} overview={overview} sekme={sekme} donem={donem} kategori={sp.kategori ?? ""} q={sp.q ?? ""} staff={staff.map((s) => ({ id: s.id, name: s.name }))} services={services} products={products} customers={customers} personel={sp.personel ?? ""} />
+      <KasaView tenantId={tenantId} view={view} overview={overview} sekme={sekme} donem={donem} kategori={sp.kategori ?? ""} q={sp.q ?? ""} staff={staff.map((s) => ({ id: s.id, name: s.name }))} services={services} products={products} customers={customers} personel={sp.personel ?? ""} isOwner={perms.owner} maskPhones={perms.hidePhones} />
     </PanelShell>
   );
 }

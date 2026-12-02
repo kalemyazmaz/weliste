@@ -1015,3 +1015,48 @@ BEGIN
     GRANT SELECT, INSERT, UPDATE, DELETE ON admin_audit, sector_settings, campaigns, platform_payments, announcements, cms_pages, support_tickets, support_messages TO organiza_app;
   END IF;
 END $$;
+
+-- ===== Müşteri etkinlik bilgileri, taksit planı, personel yetkileri ve paket alanları (2026-12-02) =====
+-- Müşteri: düğün / etkinlik tarihi, mekân ve etiketler.
+ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS event_date date;
+ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS venue text NOT NULL DEFAULT '' CHECK (char_length(venue) <= 160);
+ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS tags text[] NOT NULL DEFAULT '{}' CHECK (cardinality(tags) <= 12);
+
+-- Taksit planı: dilimler vade sırasıyla müşterinin kasaya giren ödemelerinden otomatik düşülür.
+CREATE TABLE IF NOT EXISTS customer_installments (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  customer_phone text NOT NULL,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 80),
+  due_date date NOT NULL,
+  amount_tl numeric(12, 2) NOT NULL CHECK (amount_tl > 0 AND amount_tl <= 100000000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS customer_installments_phone ON customer_installments (tenant_id, customer_phone, due_date);
+
+-- Personel: takvim rengi ve yetki anahtarları (sahip belirler).
+-- view_all: diğer personelin randevularını yalnızca görür. finance: kasa ve raporlara erişir, kayıt ekler.
+-- hide_phones: müşteri telefonları bu personele maskeli gösterilir.
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS color text NOT NULL DEFAULT '' CHECK (color = '' OR color ~ '^#[0-9A-Fa-f]{6}$');
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS view_all boolean NOT NULL DEFAULT false;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS finance boolean NOT NULL DEFAULT false;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS hide_phones boolean NOT NULL DEFAULT false;
+
+-- Paket / hizmet: tür, süre tipi, kapora, KDV ve teslim edilecek ürünler.
+ALTER TABLE services ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'paket' CHECK (kind IN ('paket', 'hizmet'));
+ALTER TABLE services ADD COLUMN IF NOT EXISTS duration_type text NOT NULL DEFAULT 'saatlik' CHECK (duration_type IN ('tam', 'yarim', 'saatlik'));
+ALTER TABLE services ADD COLUMN IF NOT EXISTS deposit_tl numeric(12, 2) NOT NULL DEFAULT 0 CHECK (deposit_tl >= 0);
+ALTER TABLE services ADD COLUMN IF NOT EXISTS vat_rate smallint NOT NULL DEFAULT 20 CHECK (vat_rate IN (0, 1, 10, 20));
+ALTER TABLE services ADD COLUMN IF NOT EXISTS vat_included boolean NOT NULL DEFAULT true;
+ALTER TABLE services ADD COLUMN IF NOT EXISTS deliverables jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(deliverables) = 'array' AND jsonb_array_length(deliverables) <= 20);
+
+DO $$
+BEGIN
+  EXECUTE 'ALTER TABLE customer_installments ENABLE ROW LEVEL SECURITY';
+  EXECUTE 'ALTER TABLE customer_installments FORCE ROW LEVEL SECURITY';
+  EXECUTE 'DROP POLICY IF EXISTS tenant_isolation ON customer_installments';
+  EXECUTE 'CREATE POLICY tenant_isolation ON customer_installments USING (tenant_id = current_setting(''app.tenant_id'', true)) WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true))';
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON customer_installments TO organiza_app;
+  END IF;
+END $$;

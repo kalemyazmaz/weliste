@@ -60,6 +60,9 @@ export interface CustomerDetail {
   email: string;
   birthDate: string | null;
   gender: string;
+  eventDate: string | null;
+  venue: string;
+  tags: string[];
   photo: string | null;
   createdAt: string | null;
   note: string;
@@ -78,7 +81,7 @@ export async function getCustomerDetail(db: Db, tenantId: string, phone: string,
   return withTenant(db, tenantId, async (tx): Promise<CustomerDetail | null> => {
     if (!(await visibleTo(tx, phone, scope))) return null;
     const p = await tx.query<Record<string, unknown>>(
-      "SELECT name, email, birth_date::text AS birth_date, gender, photo, created_at::text AS created_at FROM customer_profiles WHERE customer_phone = $1",
+      "SELECT name, email, birth_date::text AS birth_date, gender, photo, created_at::text AS created_at, event_date::text AS event_date, venue, tags FROM customer_profiles WHERE customer_phone = $1",
       [phone],
     );
     const n = await tx.query<{ note: string }>("SELECT note FROM customer_notes WHERE customer_phone = $1", [phone]);
@@ -97,6 +100,9 @@ export async function getCustomerDetail(db: Db, tenantId: string, phone: string,
       email: String(prof?.email ?? ""),
       birthDate: prof?.birth_date ? String(prof.birth_date) : null,
       gender: String(prof?.gender ?? ""),
+      eventDate: prof?.event_date ? String(prof.event_date) : null,
+      venue: String(prof?.venue ?? ""),
+      tags: Array.isArray(prof?.tags) ? (prof.tags as unknown[]).map(String) : [],
       photo: prof?.photo ? String(prof.photo) : null,
       createdAt: (prof?.created_at ? String(prof.created_at) : first.rows[0]?.n) ?? null,
       note: n.rows[0]?.note ?? "",
@@ -114,6 +120,22 @@ export async function getCustomerDetail(db: Db, tenantId: string, phone: string,
 const GENDERS = ["", "kadin", "erkek", "belirtilmemis"] as const;
 const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
+// Etkinlik alanları: tarih (YYYY-AA-GG), mekân (≤160) ve etiketler (en fazla 12, her biri ≤24 karakter).
+export function parseEventFields(b: Record<string, unknown>, bad: string[]): { hasDate: boolean; eventDate: string | null; venue: string | null; tags: string[] | null } {
+  const hasDate = "eventDate" in b;
+  const eventDate = hasDate && typeof b.eventDate === "string" && b.eventDate ? b.eventDate : null;
+  if (eventDate && (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || Number.isNaN(new Date(`${eventDate}T12:00:00Z`).getTime()))) bad.push("eventDate");
+  let venue: string | null = null;
+  if ("venue" in b) { venue = typeof b.venue === "string" ? b.venue.trim() : ""; if (venue.length > 160) bad.push("venue"); }
+  let tags: string[] | null = null;
+  if ("tags" in b) {
+    const raw = Array.isArray(b.tags) ? b.tags : typeof b.tags === "string" ? b.tags.split(",") : [];
+    tags = [...new Set(raw.map((t) => String(t).trim().replace(/^#/, "")).filter(Boolean))];
+    if (tags.length > 12 || tags.some((t) => t.length > 24)) bad.push("tags");
+  }
+  return { hasDate, eventDate, venue, tags };
+}
+
 // Profil güncelleme: gönderilen tüm alanlar yazılır. Fotoğraf boş ya da null ise kaldırılır.
 export async function saveCustomerProfile(db: Db, tenantId: string, phone: string, raw: unknown, actor?: string, scope: Scope = ALL_SCOPE): Promise<void> {
   if (!/^\d{10,15}$/.test(phone)) throw new AppError(422, "validation", ["phone"]);
@@ -129,15 +151,20 @@ export async function saveCustomerProfile(db: Db, tenantId: string, phone: strin
   if (!(GENDERS as readonly string[]).includes(gender)) bad.push("gender");
   if (photo && !PHOTO_RE.test(photo)) bad.push("photo");
   if (photo && photo.length > 200000) bad.push("photo");
+  // Etkinlik alanları isteğe bağlıdır: gönderilmezse mevcut değer korunur.
+  const ev = parseEventFields(b, bad);
   if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
     if (!(await visibleTo(tx, phone, scope))) throw new AppError(404, "not_found");
     await tx.query(
-      `INSERT INTO customer_profiles (tenant_id, customer_phone, name, email, birth_date, gender, photo)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO customer_profiles (tenant_id, customer_phone, name, email, birth_date, gender, photo, event_date, venue, tags)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $9, COALESCE($10, ''), COALESCE($11, '{}'::text[]))
        ON CONFLICT (tenant_id, customer_phone) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email,
-         birth_date = EXCLUDED.birth_date, gender = EXCLUDED.gender, photo = EXCLUDED.photo`,
-      [tenantId, phone, name, email, birth, gender, photo],
+         birth_date = EXCLUDED.birth_date, gender = EXCLUDED.gender, photo = EXCLUDED.photo,
+         event_date = CASE WHEN $8 THEN EXCLUDED.event_date ELSE customer_profiles.event_date END,
+         venue = CASE WHEN $10::text IS NULL THEN customer_profiles.venue ELSE EXCLUDED.venue END,
+         tags = CASE WHEN $11::text[] IS NULL THEN customer_profiles.tags ELSE EXCLUDED.tags END`,
+      [tenantId, phone, name, email, birth, gender, photo, ev.hasDate, ev.eventDate, ev.venue, ev.tags],
     );
     await audit(tx, tenantId, actor, "customer.profile", phone, { photo: Boolean(photo) });
   });
@@ -194,6 +221,7 @@ export async function deleteCustomerRecord(db: Db, tenantId: string, phone: stri
     const p = await tx.query("DELETE FROM customer_profiles WHERE customer_phone = $1 RETURNING 1", [phone]);
     const n = await tx.query("DELETE FROM customer_notes WHERE customer_phone = $1 RETURNING 1", [phone]);
     if (!p.rows.length && !n.rows.length) throw new AppError(404, "not_found");
+    await tx.query("DELETE FROM customer_installments WHERE customer_phone = $1", [phone]);
     await audit(tx, tenantId, actor, "customer.delete", phone, {});
   });
 }
@@ -212,9 +240,13 @@ export async function mergeCustomers(db: Db, tenantId: string, from: string, int
         email = CASE WHEN t.email = '' THEN s.email ELSE t.email END,
         birth_date = COALESCE(t.birth_date, s.birth_date),
         gender = CASE WHEN t.gender = '' THEN s.gender ELSE t.gender END,
-        photo = COALESCE(t.photo, s.photo)
+        photo = COALESCE(t.photo, s.photo),
+        event_date = COALESCE(t.event_date, s.event_date),
+        venue = CASE WHEN t.venue = '' THEN s.venue ELSE t.venue END,
+        tags = CASE WHEN cardinality(t.tags) = 0 THEN s.tags ELSE t.tags END
       FROM customer_profiles s WHERE t.customer_phone = $2 AND s.customer_phone = $1`, [from, into]);
     await tx.query("DELETE FROM customer_profiles WHERE customer_phone = $1", [from]);
+    await tx.query("UPDATE customer_installments SET customer_phone = $2 WHERE customer_phone = $1", [from, into]);
     await tx.query(`
       INSERT INTO customer_notes (tenant_id, customer_phone, note, updated_at)
       SELECT tenant_id, $2, note, now() FROM customer_notes WHERE customer_phone = $1 AND note <> ''

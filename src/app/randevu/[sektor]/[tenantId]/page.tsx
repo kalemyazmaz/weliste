@@ -95,7 +95,10 @@ export default async function BusinessPage({ params }: { params: Promise<{ sekto
                         <div className="fd-svc__text">
                           <strong>{s.name}{s.tag && <em>{s.tag}</em>}</strong>
                           {s.features.length > 0 && <p>{s.features.slice(0, 3).join(" · ")}{s.features.length > 3 ? " …" : ""}</p>}
-                          <small>{sektor === "dugun-salonu" ? `${s.guestCount ?? "–"} kişi · ${venueMenuLabel(s.menu) || "Menü belirtilmedi"}` : s.durationMin >= 60 ? `${+(s.durationMin / 60).toFixed(1)} saat` : `${s.durationMin} dk`}</small>
+                          {s.deliverables.length > 0 && <p className="fd-svc__deliv">Teslim: {s.deliverables.map((d) => (d.qty ? `${d.name} (${d.qty})` : d.name)).join(" · ")}</p>}
+                          <small>{sektor === "dugun-salonu" ? `${s.guestCount ?? "–"} kişi · ${venueMenuLabel(s.menu) || "Menü belirtilmedi"}` : s.durationType === "tam" ? "Tam gün" : s.durationType === "yarim" ? "Yarım gün" : s.durationMin >= 60 ? `${+(s.durationMin / 60).toFixed(1)} saat` : `${s.durationMin} dk`}
+                            {page.showPrices && s.priceTl > 0 && s.vatRate > 0 && ` · %${s.vatRate} KDV ${s.vatIncluded ? "dahil" : "hariç"}`}
+                            {page.showPrices && s.depositTl > 0 && ` · Kapora ${TL(s.depositTl)}`}</small>
                         </div>
                         {page.showPrices && <span className="fd-svc__price">{s.priceTl > 0 ? TL(s.priceTl) : "Sorunuz"}</span>}
                         <a className="fd-svc__add" href={inquirySector ? "#teklif" : "#randevu"} aria-label={`${s.name} için ${inquirySector ? "teklif iste" : "randevu al"}`}>+</a>

@@ -10,8 +10,9 @@ import { NotificationBell } from "@/components/notification-bell";
 import { BrandMark } from "@/components/brand-mark";
 import { LogoutButton } from "@/components/logout-button";
 import { PanelIcon } from "@/components/panel-icons";
-import { PanelNav, type NavGroup, type NavItem } from "@/components/panel-nav";
+import { PanelNav, type NavGroup, type NavItem, type QuickAction } from "@/components/panel-nav";
 import { activeAnnouncements } from "@/lib/admin-content";
+import { permsFor } from "@/lib/staff-perms";
 
 const APP_VERSION = "1.0";
 
@@ -38,6 +39,9 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
     { label: "İşletme ayarları", href: `/panel/${tenantId}/ayarlar` },
     { label: "Şifre değiştir", href: `/panel/${tenantId}/ayarlar#sifre` },
   ];
+  // Kasa ve raporlar: sahip ya da kasa yetkisi açık personel.
+  const perms = user ? await permsFor(getDb(), tenantId, user.id, role) : null;
+  const finance = Boolean(perms?.finance);
   const enabled = (key: Key) => {
     if (key === "istatistikler" || key === "raporlar") return modules?.stats !== false;
     if (key === "kasa") return modules?.ledger !== false;
@@ -55,8 +59,8 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
         item("musteriler", "Müşterilerim", "users"),
         item("hizmetler", "Hizmetler", "scissors"),
         item("personel", "Personel", "user"),
-        item("raporlar", "Raporlar", "chart", true),
-        item("kasa", "Gelir / Gider", "wallet", true),
+        finance ? item("raporlar", "Raporlar", "chart") : null,
+        finance ? item("kasa", "Gelir / Gider", "wallet") : null,
       ].filter(Boolean) as NavItem[],
     },
   ];
@@ -87,9 +91,20 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
   const anns = await activeAnnouncements(getDb(), tenant?.sector ?? null);
   const approval = tenant?.approvalStatus ?? "approved";
   const approvalNote = approval !== "approved" ? (await getDb().transaction((tx) => tx.query<{ n: string }>("SELECT approval_note AS n FROM tenants WHERE id = $1", [tenantId]))).rows[0]?.n ?? "" : "";
+  // Mobil alt menü: kısa etiketler (Özet, Randevular, Müşteriler, Kasa) + Menü.
+  const SHORT: Partial<Record<Key, string>> = { musteriler: "Müşteriler", kasa: "Kasa" };
   const quick = [groups[0].items[0], ...(["randevular", "musteriler", "kasa"] as Key[])
     .map((k) => groups[2].items.find((i) => i.key === k))
-    .filter(Boolean) as NavItem[]];
+    .filter(Boolean)
+    .map((i) => ({ ...i!, label: SHORT[i!.key as Key] ?? i!.label })) as NavItem[]];
+  // Mobil "+" hızlı işlem menüsü. Sayfalar ilgili formu adres parametresiyle açar.
+  const base = `/panel/${tenantId}`;
+  const ledger = finance && enabled("kasa");
+  const actions: QuickAction[] = [
+    { key: "randevu", label: "Yeni Randevu", hint: "Takvimden saat seç ve kaydet", icon: "calplus", href: `${base}/randevular?yeni=1` },
+    { key: "musteri", label: "Yeni Müşteri", hint: "Hızlı profil ve iletişim kaydı", icon: "userplus", href: `${base}/musteriler?ekle=1` },
+    ...(ledger ? [{ key: "kasa", label: "Gelir / Gider Ekle", hint: "Kasa tahsilatı veya harcama", icon: "wallet", href: `${base}/kasa?ekle=gelir` }] : []),
+  ];
 
   return (
     <div className="pn-app">
@@ -150,7 +165,7 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
         </main>
       </div>
 
-      <PanelNav groups={groups} current={current} quick={quick} />
+      <PanelNav groups={groups} current={current} quick={quick} actions={actions} />
     </div>
   );
 }

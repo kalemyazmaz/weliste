@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { maskPhone } from "@/lib/phone-mask";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { InquiriesPanel, NotesPanel, type Inquiry, type Note } from "./SidePanels";
 
@@ -28,6 +29,10 @@ export interface CalAppt {
   totalTl: number;
   paidTl: number;
   balanceTl: number;
+  /** Başka personelin randevusu: "tüm takvimi görsün" yetkisiyle yalnızca görüntülenir. */
+  readOnly?: boolean;
+  /** Personelin takvim rengi (boşsa durum rengi kullanılır). */
+  staffColor?: string;
 }
 
 interface Props {
@@ -44,7 +49,11 @@ interface Props {
   customers: Array<{ phone: string; name: string }>;
   dayHours: Array<{ open: number; close: number } | null>;
   ownStaffOnly: boolean;
+  /** Takvimde personel filtresi (sahip ya da tümünü görme yetkisi). */
+  staffFilter: boolean;
   week: { from: string; to: string; today: number; total: number; occupancy: number | null };
+  strip: Array<{ day: string; load: "kapali" | "bos" | "kismen" | "dolu"; count: number }>;
+  maskPhones: boolean;
   todayFlow: CalAppt[];
   inquiries: Inquiry[] | null;
   notes: Note[];
@@ -74,6 +83,9 @@ const FIELD: Record<string, string> = {
   serviceId: "hizmet", date: "tarih", time: "saat", customerName: "müşteri adı", customerPhone: "telefon", staffId: "personel",
   items: "ürünler", note: "not", customerEmail: "e-posta", "payment.amountTl": "ödeme tutarı (kalan bakiyeyi aşamaz)", "payment.method": "ödeme yöntemi",
 };
+
+// Personel rengi: satır/kart kenar şeridi (CSS --st-c).
+const staffStyle = (a: CalAppt): React.CSSProperties | undefined => (a.staffColor ? ({ "--st-c": a.staffColor } as React.CSSProperties) : undefined);
 
 function timesFor(hours: { open: number; close: number } | null, durationMin = 30): string[] {
   if (!hours) return [];
@@ -152,6 +164,10 @@ export function AppointmentCalendar(p: Props) {
   const [serviceFilter, setServiceFilter] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState<{ date: string; time?: string } | null>(p.initialPhone || p.initialName ? { date: p.day } : null);
+  // Mobil "+" menüsünden gelen "yeni randevu" isteği (adres: ?yeni=1&n=…).
+  const sp = useSearchParams();
+  const wantNew = sp.get("yeni") === "1" ? sp.get("n") ?? "1" : null;
+  useEffect(() => { if (wantNew) setCreating({ date: p.day < p.today ? p.today : p.day }); }, [wantNew]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = useMemo(() => {
     const needle = q.trim().toLocaleLowerCase("tr-TR");
@@ -160,7 +176,7 @@ export function AppointmentCalendar(p: Props) {
       (!staffFilter || a.staffId === staffFilter) &&
       (!serviceFilter || a.serviceName === serviceFilter) &&
       (!statusFilter || a.status === statusFilter) &&
-      (!needle || a.customerName.toLocaleLowerCase("tr-TR").includes(needle) || a.serviceName.toLocaleLowerCase("tr-TR").includes(needle) || (digits.length >= 3 && a.customerPhone.includes(digits))));
+      (!needle || a.customerName.toLocaleLowerCase("tr-TR").includes(needle) || a.serviceName.toLocaleLowerCase("tr-TR").includes(needle) || (!p.maskPhones && digits.length >= 3 && a.customerPhone.includes(digits))));
   }, [p.items, q, staffFilter, statusFilter, serviceFilter]);
   const byDay = useMemo(() => {
     const m = new Map<string, CalAppt[]>();
@@ -232,6 +248,30 @@ export function AppointmentCalendar(p: Props) {
         </dl>
       </section>
 
+      {/* Mobil hafta şeridi (Stitch "Mobil Randevular & Takvim"): güne dokununca günlük akış açılır. */}
+      <nav className="ap-mstrip" aria-label="Hafta">
+        <div className="ap-mstrip__head">
+          <Link className="ap-icon-btn ap-icon-btn--box" href={href("gun", addDays(p.strip[0].day, -7))} aria-label="Önceki hafta">‹</Link>
+          <strong>{F_MONTH.format(noon(p.day))}</strong>
+          <Link className="ap-icon-btn ap-icon-btn--box" href={href("gun", addDays(p.strip[0].day, 7))} aria-label="Sonraki hafta">›</Link>
+        </div>
+        <ol className="ap-mstrip__days">
+          {p.strip.map((d) => (
+            <li key={d.day}>
+              <Link href={href("gun", d.day)} aria-current={p.view === "gun" && d.day === p.day ? "date" : undefined} className={d.day === p.today ? "is-today" : undefined}
+                aria-label={`${F_LONG.format(noon(d.day))}: ${d.load === "kapali" ? "kapalı" : `${d.count} randevu`}`}>
+                <small>{F_WD.format(noon(d.day)).replace(".", "")}</small>
+                <b>{Number(d.day.slice(8))}</b>
+                <i className={`ap-load ap-load--${d.load}`} aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ol>
+        <ul className="ap-mstrip__legend" aria-hidden="true">
+          <li><i className="ap-load ap-load--bos" />Müsait</li><li><i className="ap-load ap-load--kismen" />Kısmen</li><li><i className="ap-load ap-load--dolu" />Dolu</li>
+        </ul>
+      </nav>
+
       <div className="ap-tool">
         <div className="ap-tool__row">
           <div className="ap-tabs" role="tablist" aria-label="Görünüm">
@@ -244,7 +284,7 @@ export function AppointmentCalendar(p: Props) {
               <option value="">Tüm hizmetler ({serviceNames.length})</option>
               {serviceNames.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
-            {!p.ownStaffOnly && p.staff.length > 0 && (
+            {p.staffFilter && p.staff.length > 0 && (
               <select className="ap-input ap-pill" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} aria-label="Personel">
                 <option value="">Tüm ekip ({p.staff.length})</option>
                 {p.staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -290,10 +330,10 @@ export function AppointmentCalendar(p: Props) {
       </div>
       {(
         <aside className="ap-side" aria-label="Günün akışı, talepler ve notlar">
-          <section className="ap-flow">
+          <section className={`ap-flow${p.view === "gun" && p.day === p.today ? " is-dup" : ""}`}>
             <header><h2><i aria-hidden="true" />Günün akışı</h2><span>{F_SHORT.format(noon(p.today))} {F_WD.format(noon(p.today))}</span></header>
             {flow.length === 0 ? <p className="ap-flow__empty">Bugün için bekleyen randevu yok.</p> : flow.map((a) => {
-              const wa = waHref(a.customerPhone);
+              const wa = p.maskPhones ? null : waHref(a.customerPhone);
               return (
                 <article key={a.id} className="ap-flow__item">
                   <div className="ap-flow__top">
@@ -316,9 +356,7 @@ export function AppointmentCalendar(p: Props) {
       )}
       </div>
 
-      <button type="button" className="ap-fab" onClick={() => newAt(p.view === "gun" ? p.day : p.today)} aria-label="Yeni randevu">+</button>
-
-      {open && <Detail a={open} api={api} hours={p.dayHours} today={p.today} onClose={() => setOpenId(null)} onDone={() => router.refresh()} />}
+      {open && <Detail a={open} api={api} hours={p.dayHours} today={p.today} maskPhones={p.maskPhones} onClose={() => setOpenId(null)} onDone={() => router.refresh()} />}
       {creating && (
         <NewAppointment
           {...p}
@@ -335,7 +373,7 @@ export function AppointmentCalendar(p: Props) {
 
 function ApptCard({ a, onOpen, compact }: { a: CalAppt; onOpen: (id: string) => void; compact?: boolean }) {
   return (
-    <button type="button" className={`ap-card ap-card--${a.status}${compact ? " ap-card--compact" : ""}`} onClick={() => onOpen(a.id)}>
+    <button type="button" className={`ap-card ap-card--${a.status}${compact ? " ap-card--compact" : ""}${a.readOnly ? " is-ro" : ""}`} style={staffStyle(a)} onClick={() => onOpen(a.id)}>
       <span className="ap-card__time">{CLOCK.format(new Date(a.startsAt))}</span>
       <span className="ap-card__name">{a.customerName}</span>
       {!compact && <span className="ap-card__meta">{[a.serviceName, a.staffName].filter(Boolean).join(" · ")}</span>}
@@ -346,7 +384,7 @@ function ApptCard({ a, onOpen, compact }: { a: CalAppt; onOpen: (id: string) => 
 function Row({ a, onOpen }: { a: CalAppt; onOpen: (id: string) => void }) {
   return (
     <li>
-      <button type="button" className={`ap-row ap-row--${a.status}`} onClick={() => onOpen(a.id)}>
+      <button type="button" className={`ap-row ap-row--${a.status}${a.readOnly ? " is-ro" : ""}`} style={staffStyle(a)} onClick={() => onOpen(a.id)}>
         <span className="ap-row__time"><strong>{CLOCK.format(new Date(a.startsAt))}</strong><span>{minutes(a)} dk</span></span>
         <span className="ap-row__body">
           <strong>{a.customerName}</strong>
@@ -450,11 +488,11 @@ function TimeGrid({ from, today, byDay, hours, onOpen, onNew, onMove, dayHref }:
                 const ht = Math.max(34, minutes(a) * PX_PER_MIN - 4);
                 const lane = out.get(a.id) ?? 0;
                 return (
-                  <button key={a.id} type="button" className={`ap-ev ap-ev--${a.status}${dragId === a.id ? " is-dragging" : ""}`} onClick={() => onOpen(a.id)}
-                    draggable={a.status === "onaylandi" && new Date(a.startsAt).getTime() > Date.now()}
+                  <button key={a.id} type="button" className={`ap-ev ap-ev--${a.status}${dragId === a.id ? " is-dragging" : ""}${a.readOnly ? " is-ro" : ""}`} onClick={() => onOpen(a.id)}
+                    draggable={!a.readOnly && a.status === "onaylandi" && new Date(a.startsAt).getTime() > Date.now()}
                     onDragStart={(e) => { setDragId(a.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", a.id); }}
                     onDragEnd={() => { setDragId(null); setDropAt(null); }}
-                    style={{ top: top + 2, height: ht, left: `calc(${(lane / count) * 100}% + 3px)`, width: `calc(${100 / count}% - 6px)` }}>
+                    style={{ ...staffStyle(a), top: top + 2, height: ht, left: `calc(${(lane / count) * 100}% + 3px)`, width: `calc(${100 / count}% - 6px)` }}>
                     <span className="ap-ev__time">{CLOCK.format(new Date(a.startsAt))} – {CLOCK.format(new Date(a.endsAt))}</span>
                     <span className="ap-ev__title">{a.serviceName}</span>
                     {ht > 60 && <span className="ap-ev__meta">{a.customerName}</span>}
@@ -536,7 +574,7 @@ function waHref(phone: string) {
   return d.length >= 10 ? `https://wa.me/${d}` : null;
 }
 
-function Detail({ a, api, hours, today, onClose, onDone }: { a: CalAppt; api: string; hours: Props["dayHours"]; today: string; onClose: () => void; onDone: () => void }) {
+function Detail({ a, api, hours, today, maskPhones, onClose, onDone }: { a: CalAppt; api: string; hours: Props["dayHours"]; today: string; maskPhones: boolean; onClose: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pay, setPay] = useState(a.balanceTl > 0 ? String(a.balanceTl) : "");
@@ -544,8 +582,8 @@ function Detail({ a, api, hours, today, onClose, onDone }: { a: CalAppt; api: st
   const [moving, setMoving] = useState(false);
   const [mDate, setMDate] = useState(dayOf(a.startsAt) < today ? today : dayOf(a.startsAt));
   const [mTime, setMTime] = useState(CLOCK.format(new Date(a.startsAt)));
-  const editable = a.status === "onaylandi";
-  const wa = waHref(a.customerPhone);
+  const editable = a.status === "onaylandi" && !a.readOnly;
+  const wa = maskPhones ? null : waHref(a.customerPhone);
 
   async function call(url: string, verb: string, body: unknown, confirmText?: string) {
     if (confirmText && !window.confirm(confirmText)) return;
@@ -565,7 +603,7 @@ function Detail({ a, api, hours, today, onClose, onDone }: { a: CalAppt; api: st
         <dl className="ap-dl">
           <dt>Hizmet</dt><dd>{a.serviceName}</dd>
           <dt>Personel</dt><dd>{a.staffName ?? "Atanmadı"}</dd>
-          <dt>Telefon</dt><dd><a href={`tel:+${a.customerPhone}`}>+{a.customerPhone}</a>{wa && <> · <a href={wa} target="_blank" rel="noopener noreferrer">WhatsApp</a></>}</dd>
+          <dt>Telefon</dt><dd>{maskPhones ? maskPhone(a.customerPhone) : <a href={`tel:+${a.customerPhone}`}>+{a.customerPhone}</a>}{wa && <> · <a href={wa} target="_blank" rel="noopener noreferrer">WhatsApp</a></>}</dd>
           {a.note && <><dt>Not</dt><dd>{a.note}</dd></>}
         </dl>
 
@@ -603,6 +641,7 @@ function Detail({ a, api, hours, today, onClose, onDone }: { a: CalAppt; api: st
           </div>
         )}
 
+        {a.readOnly && <p className="ca-muted">Bu randevu başka bir personele ait; yalnızca görüntüleyebilirsiniz.</p>}
         {error && <p role="alert" className="ap-error">{error}</p>}
 
         {editable && (

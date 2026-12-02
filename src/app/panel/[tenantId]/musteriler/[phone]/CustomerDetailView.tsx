@@ -8,8 +8,11 @@ import { CustomerContracts } from "../CustomerContracts";
 import { CustomerModal } from "../CustomerModal";
 import { CustomerNote } from "../CustomerNote";
 import { DATE_FMT, DATE_TIME_FMT, STATUS, phoneLabel } from "../format";
+import { maskPhone } from "@/lib/phone-mask";
+import type { InstallmentPlan as Plan } from "@/lib/installments";
+import { InstallmentPlan } from "./InstallmentPlan";
 
-interface Detail { phone: string; name: string; email: string; birthDate: string | null; gender: string; photo: string | null; createdAt: string | null; note: string; history: Array<{ id: string; serviceName: string; startsAt: string; status: string; staffId: string | null }> }
+interface Detail { phone: string; name: string; email: string; birthDate: string | null; gender: string; photo: string | null; createdAt: string | null; note: string; eventDate: string | null; venue: string; tags: string[]; history: Array<{ id: string; serviceName: string; startsAt: string; status: string; staffId: string | null }> }
 interface Account { balanceTl: number; open: Array<{ kind: string; id: string; title: string; date: string; totalTl: number; paidTl: number; balanceTl: number }>; sales: Array<{ id: string; date: string; totalTl: number }>; payments: Array<{ kind: string; title: string; amountTl: number; method: string; at: string }> }
 interface Contract { id: string; title: string; status: "taslak" | "imzalandi" | "iptal"; createdAt: string; updatedAt: string }
 type Tab = "genel" | "randevu" | "finans" | "sozlesme";
@@ -21,14 +24,21 @@ const I = {
   plus: "M12 5v14M5 12h14", cal: "M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
   phone: "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z",
   mail: "M4 4h16v16H4zM4 6l8 7 8-7", cake: "M4 21h16M5 21v-7h14v7M12 14V9M12 6V5", wallet: "M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8H5a2 2 0 0 1-2-2zM16 14h2",
+  pin: "M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
   doc: "M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5", note: "M4 4h16v12H8l-4 4zM8 9h8M8 12h5", clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
 };
 const initials = (n: string) => { const w = n.trim().split(/\s+/).filter(Boolean); return w.length >= 2 ? `${w[0][0]} & ${w[w.length - 1][0]}`.toLocaleUpperCase("tr-TR").replace(" & ", "") : (w[0]?.[0] ?? "M").toLocaleUpperCase("tr-TR"); };
 
-export function CustomerDetailView({ tenantId, detail: d, account, contracts, lifetime, isOwner, notes, staffNames, services, products }: {
+export function CustomerDetailView({ tenantId, detail: d, account, contracts, lifetime, isOwner, notes, staffNames, services, products, maskPhones, plan, canPlan }: {
   tenantId: string; detail: Detail; account: Account; contracts: Contract[]; lifetime: number | null; isOwner: boolean; notes: boolean;
   staffNames: Record<string, string>; services: CatalogItem[]; products: CatalogItem[] | null;
+  maskPhones: boolean; plan: Plan | null; canPlan: boolean;
 }) {
+  const phoneText = maskPhones ? maskPhone(d.phone) : phoneLabel(d.phone);
+  const mapHref = d.venue ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d.venue)}` : null;
+  const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
+  const eventIn = d.eventDate ? Math.round((new Date(`${d.eventDate}T12:00:00+03:00`).getTime() - new Date(`${todayIst}T12:00:00+03:00`).getTime()) / 86400000) : null;
+  const eventLabel = eventIn === null ? null : eventIn > 0 ? `Kalan: ${eventIn} gün` : eventIn === 0 ? "Bugün" : `${-eventIn} gün önce`;
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("genel");
   const [mode, setMode] = useState<AccountMode>("ozet");
@@ -59,7 +69,7 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
       <div className="cd-bar">
         <Link className="ap-sync" href={`/panel/${tenantId}/musteriler`}><Svg d={I.back} /><span>Müşteri listesine dön</span></Link>
         <div className="ap-head__actions">
-          <a className="ap-sync" href={`https://wa.me/${d.phone}`} target="_blank" rel="noopener noreferrer"><Svg d={I.msg} /><span>WhatsApp</span></a>
+          {!maskPhones && <a className="ap-sync" href={`https://wa.me/${d.phone}`} target="_blank" rel="noopener noreferrer"><Svg d={I.msg} /><span>WhatsApp</span></a>}
           {d.email && <a className="ap-sync" href={`mailto:${d.email}`}><Svg d={I.mail} /><span>E-posta gönder</span></a>}
           <button type="button" className="ap-sync" onClick={() => setEditing(true)}><Svg d={I.edit} /><span>Düzenle</span></button>
           <Link className="btn btn--primary ap-new cr-new" href={newAppt}><Svg d={I.plus} />Yeni randevu</Link>
@@ -75,14 +85,24 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
               {signed ? <span className="cr-chip cr-chip--ok">● Sözleşme imzalandı</span> : contracts.length ? <span className="cr-chip cr-chip--warn">Sözleşme taslak</span> : null}
               {next && <span className="cr-chip cr-chip--teal">{next.serviceName}</span>}
               {balance > 0 && <span className="cr-chip cr-chip--warn">Bakiyesi var</span>}
+              {d.tags.map((t) => <span key={t} className="cr-chip cr-chip--muted">#{t}</span>)}
             </div>
             <p className="cd-meta">
-              <span><Svg d={I.phone} />{phoneLabel(d.phone)}</span>
+              {d.eventDate && <span className="cd-event"><Svg d={I.cal} />{DATE_FMT.format(new Date(`${d.eventDate}T12:00:00+03:00`))}{eventLabel && <b>{eventLabel}</b>}</span>}
+              {d.venue && <span><Svg d={I.pin} />{mapHref ? <a href={mapHref} target="_blank" rel="noopener noreferrer">{d.venue}</a> : d.venue}</span>}
+              <span><Svg d={I.phone} />{phoneText}</span>
               {next && <span><Svg d={I.cal} />Sıradaki: {DATE_TIME_FMT.format(new Date(next.startsAt))}</span>}
               {d.createdAt && <span><Svg d={I.clock} />Kayıt: {DATE_FMT.format(new Date(d.createdAt))}</span>}
             </p>
           </div>
         </div>
+        <nav className="cd-quick" aria-label="Hızlı işlemler">
+          {!maskPhones && <a href={`tel:+${d.phone}`}><span aria-hidden="true"><Svg d={I.phone} /></span>Ara</a>}
+          {!maskPhones && <a href={`https://wa.me/${d.phone}`} target="_blank" rel="noopener noreferrer" className="is-wa"><span aria-hidden="true"><Svg d={I.msg} /></span>WhatsApp</a>}
+          {mapHref && <a href={mapHref} target="_blank" rel="noopener noreferrer"><span aria-hidden="true"><Svg d={I.pin} /></span>Konum</a>}
+          <button type="button" className="is-pay" onClick={() => goFinance("tahsilat")}><span aria-hidden="true"><Svg d={I.wallet} /></span>Tahsilat</button>
+          <button type="button" onClick={() => setEditing(true)}><span aria-hidden="true"><Svg d={I.edit} /></span>Düzenle</button>
+        </nav>
         <dl className="cd-stats">
           <div><dt>Toplam ödeme</dt><dd>{lifetime === null ? "—" : TL(lifetime)}</dd><span>Kasaya giren</span></div>
           <div className={balance > 0 ? "is-due" : ""}><dt>Kalan bakiye</dt><dd>{TL(balance)}</dd><span>{account.open.length ? `${account.open.length} açık kalem` : "Borç yok"}</span></div>
@@ -127,7 +147,7 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
           <aside className="cd-side">
             <section className="ks-card">
               <header className="ks-card__head"><div><h2>İletişim bilgileri</h2></div></header>
-              <a className="cd-contact" href={`tel:+${d.phone}`}><span className="cd-ico"><Svg d={I.phone} /></span><span><small>Telefon</small><strong>{phoneLabel(d.phone)}</strong></span></a>
+              <a className="cd-contact" href={maskPhones ? undefined : `tel:+${d.phone}`}><span className="cd-ico"><Svg d={I.phone} /></span><span><small>Telefon</small><strong>{phoneText}</strong></span></a>
               <a className={`cd-contact${d.email ? "" : " is-empty"}`} href={d.email ? `mailto:${d.email}` : undefined}><span className="cd-ico"><Svg d={I.mail} /></span><span><small>E-posta</small><strong>{d.email || "Eklenmemiş"}</strong></span></a>
               {d.birthDate && <div className="cd-contact"><span className="cd-ico"><Svg d={I.cake} /></span><span><small>Doğum tarihi</small><strong>{DATE_FMT.format(new Date(`${d.birthDate}T12:00:00+03:00`))}</strong></span></div>}
             </section>
@@ -138,6 +158,12 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
                 <div><dt>Bu kalemlere ödenen</dt><dd className="ks-in">−{TL(paid)}</dd></div>
               </dl>
               <div className="cd-due"><span><strong>Kalan bakiye</strong>{account.open[0] && <small>İlk vade: {DATE_FMT.format(new Date(account.open[0].date))}</small>}</span><b>{TL(balance)}</b></div>
+              {plan?.nextDue && (
+                <button type="button" className="cd-next-inst" onClick={() => setTab("finans")}>
+                  <span><small>Sıradaki taksit</small><strong>{plan.nextDue.title} · {DATE_FMT.format(new Date(`${plan.nextDue.dueDate}T12:00:00+03:00`))}</strong></span>
+                  <b className={plan.nextDue.status === "gecikti" ? "is-due" : ""}>{TL(plan.nextDue.amountTl - plan.nextDue.paidTl)}</b>
+                </button>
+              )}
               {billed > 0 && <div className="cd-progress"><span>Ödeme ilerlemesi</span><b>%{pct} tamamlandı</b><span className="cr-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span></div>}
               <button type="button" className="btn btn--primary" onClick={() => goFinance("tahsilat")}><Svg d={I.wallet} /> Ödeme / tahsilat kaydet</button>
             </section>
@@ -177,6 +203,8 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
           <header className="cd-card__head"><span className="cd-ico"><Svg d={I.wallet} /></span><div><h2>Finans ve ödemeler</h2><p>Açık bakiye, satışlar ve ödeme geçmişi</p></div>
             <span className="cr-acts__row"><button type="button" className="btn btn--ghost btn--sm" onClick={() => setMode("satis")}>Satış yap</button><button type="button" className="btn btn--primary btn--sm" onClick={() => setMode("tahsilat")}>Tahsilat yap</button></span>
           </header>
+          <InstallmentPlan tenantId={tenantId} phone={d.phone} name={d.name} plan={plan} canEdit={canPlan} maskPhones={maskPhones} onCollect={() => { setMode("tahsilat"); requestAnimationFrame(() => document.getElementById("cd-account")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
+          <div id="cd-account" />
           <CustomerAccount tenantId={tenantId} phone={d.phone} name={d.name} mode={mode} setMode={setMode} services={services} products={products} onBalance={(n) => { setBalance(n); }} />
         </section>
       )}
@@ -188,7 +216,7 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
         </section>
       )}
 
-      {editing && <CustomerModal tenantId={tenantId} phone={d.phone} isOwner={isOwner} staffNames={staffNames} notes={notes} services={services} products={products} onClose={() => { setEditing(false); router.refresh(); }} />}
+      {editing && <CustomerModal maskPhones={maskPhones} tenantId={tenantId} phone={d.phone} isOwner={isOwner} staffNames={staffNames} notes={notes} services={services} products={products} onClose={() => { setEditing(false); router.refresh(); }} />}
     </div>
   );
 }

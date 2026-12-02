@@ -1,3 +1,4 @@
+import { permsFor } from "@/lib/staff-perms";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -151,6 +152,10 @@ export default async function OverviewPage({ params }: { params: Promise<{ tenan
   const isOwner = role === "owner";
   const sector = tenant.sector && isSectorKey(tenant.sector) ? tenant.sector : null;
   const d = await getDashboard(db, tenantId, { userId: user.id, tenantName: tenant.name, sector, isOwner, scope, modules });
+  // Telefonları gizli personel: WhatsApp bağlantıları gösterilmez (sunucuda boşaltılır, sayfaya gitmez).
+  if ((await permsFor(db, tenantId, user.id, role)).hidePhones) {
+    for (const a of [...d.todayList, ...d.upcoming]) a.phone = "";
+  }
   const base = `/panel/${tenantId}`;
   const now = Date.now();
   // Düğün salonu ve organizasyon seans/etkinlik ile çalışır: karşılama bandı ve göstergeler bunlara göre.
@@ -262,6 +267,20 @@ export default async function OverviewPage({ params }: { params: Promise<{ tenan
             <section className="db-card db-card--wide">
               <CardHead title="Gelir ve gider" href={`${base}/kasa`} linkLabel="Kasaya git" />
               <div className="db-money">
+                {/* Mobil: tek satır nakit akışı çubuğu (grafik yerine). */}
+                {(() => {
+                  const sum = m.monthIncome + m.monthExpense;
+                  const inPct = sum > 0 ? Math.round((m.monthIncome / sum) * 100) : 0;
+                  return (
+                    <div className="db-flow">
+                      <div className="db-flow__head"><span>Bu ay nakit akışı</span><strong className={m.monthIncome - m.monthExpense < 0 ? "is-due" : ""}>{TL(m.monthIncome - m.monthExpense)}</strong></div>
+                      <span className="db-flow__bar" role="img" aria-label={sum > 0 ? `Gelir %${inPct}, gider %${100 - inPct}` : "Bu ay hareket yok"}>
+                        {sum > 0 && <><i className="is-in" style={{ flexGrow: m.monthIncome }} /><i className="is-out" style={{ flexGrow: m.monthExpense }} /></>}
+                      </span>
+                      <div className="db-flow__legend"><span><i className="is-in" />Gelir {TL_SHORT(m.monthIncome)}{sum > 0 ? ` · %${inPct}` : ""}</span><span><i className="is-out" />Gider {TL_SHORT(m.monthExpense)}{sum > 0 ? ` · %${100 - inPct}` : ""}</span></div>
+                    </div>
+                  );
+                })()}
                 {m.months.some((x) => x.income > 0 || x.expense > 0) ? <MoneyChart m={m} /> : <Empty text="Son altı ayda kasa kaydı yok. Gelir ve giderleri kasaya ekledikçe grafik burada oluşur." />}
                 <div className="db-recent">
                   <h3>Son hareketler</h3>

@@ -7,11 +7,17 @@ import { VENUE_MENUS, venueMenuLabel } from "@/lib/venue-catalog";
 // Hizmetler & paketler (Stitch): paket kartları (etiket, satış anahtarı, kapsam maddeleri, fiyat, maliyet ve marj),
 // düzenleme çekmecesi ve "yeni paket" kartı. Yalnızca sahip düzenler.
 
-interface ServiceItem { id: string; name: string; priceTl: number; durationMin: number; guestCount: number | null; menu: string | null; features: string[]; costTl: number; tag: string; active: boolean }
+interface ServiceItem {
+  id: string; name: string; priceTl: number; durationMin: number; guestCount: number | null; menu: string | null; features: string[]; costTl: number; tag: string; active: boolean;
+  kind: "paket" | "hizmet"; durationType: "tam" | "yarim" | "saatlik"; depositTl: number; vatRate: number; vatIncluded: boolean; deliverables: Array<{ name: string; qty: string }>;
+}
+// Süre tipi hazır değerleri: tam gün 10 saat, yarım gün 5 saat; saatlik elle girilir.
+const DURATION_PRESET: Record<"tam" | "yarim", number> = { tam: 600, yarim: 300 };
+const DURATION_LABEL = { tam: "Tam gün", yarim: "Yarım gün", saatlik: "Saatlik" } as const;
 
 const TL = (n: number) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(n);
 const dur = (m: number) => (m >= 60 ? `${+(m / 60).toFixed(1)} saat` : `${m} dk`);
-const FIELD: Record<string, string> = { name: "ad", priceTl: "fiyat", durationMin: "süre", guestCount: "kişi sayısı", menu: "menü", features: "kapsam (en fazla 12 madde)", costTl: "maliyet", tag: "etiket (en fazla 30 karakter)" };
+const FIELD: Record<string, string> = { name: "ad", priceTl: "fiyat", durationMin: "süre", guestCount: "kişi sayısı", menu: "menü", features: "kapsam (en fazla 12 madde)", costTl: "maliyet", tag: "etiket (en fazla 30 karakter)", depositTl: "kapora (fiyatı aşamaz)", vatRate: "KDV oranı", deliverables: "teslim ürünleri (en fazla 20)", kind: "tür", durationType: "süre tipi" };
 
 async function api(url: string, method: string, body?: unknown): Promise<string | null> {
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -87,7 +93,9 @@ export function ServiceCards({ tenantId, services, isOwner, sector }: { tenantId
               <div className="sv-card__top">
                 <span className="sv-tags">
                   {s.tag && <span className="sv-tag sv-tag--star">{s.tag}</span>}
-                  <span className="sv-tag">{venue ? `${s.guestCount ?? "–"} kişi` : dur(s.durationMin)}</span>
+                  {!venue && s.kind === "hizmet" && <span className="sv-tag sv-tag--mint">Tekil hizmet</span>}
+                  <span className="sv-tag">{venue ? `${s.guestCount ?? "–"} kişi` : s.durationType === "saatlik" ? dur(s.durationMin) : DURATION_LABEL[s.durationType]}</span>
+                  {s.depositTl > 0 && <span className="sv-tag">Kapora {TL(s.depositTl)}</span>}
                   {venue && <span className="sv-tag sv-tag--mint">{venueMenuLabel(s.menu) || "Menü yok"}</span>}
                 </span>
                 {isOwner && (
@@ -100,11 +108,16 @@ export function ServiceCards({ tenantId, services, isOwner, sector }: { tenantId
               <h2 className="sv-name">{s.name}</h2>
               {s.features.length > 0 ? (
                 <ul className="sv-feats">{s.features.map((f, i) => <li key={i}><Svg d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6" />{f}</li>)}</ul>
-              ) : <p className="sv-empty">{isOwner ? "Kapsam eklenmemiş. Müşteriye neleri içerdiğini yazmak için Düzenle'ye basın." : "Kapsam bilgisi yok."}</p>}
+              ) : s.deliverables.length > 0 ? null : <p className="sv-empty">{isOwner ? "Kapsam eklenmemiş. Müşteriye neleri içerdiğini yazmak için Düzenle'ye basın." : "Kapsam bilgisi yok."}</p>}
+              {s.deliverables.length > 0 && (
+                <ul className="sv-deliv" aria-label="Teslim edilecek ürünler">
+                  {s.deliverables.map((x, i) => <li key={i}><span>{x.name}</span>{x.qty && <small>{x.qty}</small>}</li>)}
+                </ul>
+              )}
               <div className="sv-foot">
                 <div className="sv-price">
                   <strong>{s.priceTl > 0 ? TL(s.priceTl) : "Fiyat yok"}</strong>
-                  {s.costTl > 0 && <small>Tahmini maliyet: {TL(s.costTl)}</small>}
+                  <small>{s.vatRate === 0 ? "KDV yok" : `%${s.vatRate} KDV ${s.vatIncluded ? "dahil" : "hariç"}`}{s.costTl > 0 ? ` · Maliyet ${TL(s.costTl)}` : ""}</small>
                   {margin !== null && <span className={`sv-margin${margin < 30 ? " is-low" : ""}`}>Marj %{margin}<i aria-hidden="true"><b style={{ height: `${Math.max(15, Math.min(100, margin))}%` }} /></i></span>}
                 </div>
                 {isOwner && (
@@ -137,6 +150,14 @@ function ServiceDrawer({ base, item, venue, onClose, onSaved }: { base: string; 
   const [error, setError] = useState<string | null>(null);
   const [price, setPrice] = useState(String(item?.priceTl ?? ""));
   const [cost, setCost] = useState(String(item?.costTl || ""));
+  const [kind, setKind] = useState<"paket" | "hizmet">(item?.kind ?? "paket");
+  const [dType, setDType] = useState<"tam" | "yarim" | "saatlik">(item?.durationType ?? "saatlik");
+  const [minutes, setMinutes] = useState(String(item?.durationMin ?? 60));
+  const [deposit, setDeposit] = useState(String(item?.depositTl || ""));
+  const [vatRate, setVatRate] = useState(item?.vatRate ?? 20);
+  const [vatIn, setVatIn] = useState(item?.vatIncluded ?? true);
+  const [deliv, setDeliv] = useState<Array<{ k: number; name: string; qty: string }>>((item?.deliverables ?? []).map((d, i) => ({ k: i + 1, ...d })));
+  const pickType = (t: "tam" | "yarim" | "saatlik") => { setDType(t); if (t !== "saatlik") setMinutes(String(DURATION_PRESET[t])); };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", onKey);
@@ -145,13 +166,18 @@ function ServiceDrawer({ base, item, venue, onClose, onSaved }: { base: string; 
   }, [onClose]);
   const p = Number(price) || 0, c = Number(cost) || 0;
   const margin = p > 0 && c > 0 ? Math.round(((p - c) / p) * 100) : null;
+  const dep = Number(deposit.replace(",", ".")) || 0;
+  const net = vatIn ? p / (1 + vatRate / 100) : p;
+  const gross = vatIn ? p : p * (1 + vatRate / 100);
 
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const body: Record<string, unknown> = {
       name: f.get("name"), priceTl: f.get("priceTl"), costTl: f.get("costTl"), tag: f.get("tag"), features: f.get("features"), active: f.get("active") === "on",
-      ...(venue ? { guestCount: f.get("guestCount"), menu: f.get("menu") } : { durationMin: f.get("durationMin") }),
+      ...(venue ? { guestCount: f.get("guestCount"), menu: f.get("menu") } : { durationMin: minutes, durationType: dType }),
+      kind, depositTl: deposit, vatRate, vatIncluded: vatIn,
+      deliverables: deliv.filter((d) => d.name.trim()).map((d) => ({ name: d.name, qty: d.qty })),
     };
     setBusy(true); setError(null);
     const err = await api(item ? `${base}/${item.id}` : base, item ? "PATCH" : "POST", body);
@@ -170,6 +196,10 @@ function ServiceDrawer({ base, item, venue, onClose, onSaved }: { base: string; 
           <form id="sv-form" className="dr-form" onSubmit={save}>
             <section className="dr-sec">
               <h3 className="dr-sec__title">Temel bilgiler</h3>
+              <div className="ap-tabs sv-kind" role="radiogroup" aria-label="Tür">
+                <button type="button" role="radio" aria-checked={kind === "paket"} className="ap-tab" onClick={() => setKind("paket")}>Komple paket</button>
+                <button type="button" role="radio" aria-checked={kind === "hizmet"} className="ap-tab" onClick={() => setKind("hizmet")}>Tekil hizmet / ekstra</button>
+              </div>
               <label className="ap-field">Paket adı<input className="ap-input" name="name" required minLength={2} maxLength={120} defaultValue={item?.name} placeholder="Örn. Düğün hikayesi ve drone" /></label>
               <div className="dr-grid">
                 <label className="ap-field">Etiket (isteğe bağlı)<input className="ap-input" name="tag" maxLength={30} defaultValue={item?.tag} placeholder="Öne çıkan, VIP…" /></label>
@@ -178,8 +208,17 @@ function ServiceDrawer({ base, item, venue, onClose, onSaved }: { base: string; 
                     <label className="ap-field">Kişi sayısı<input className="ap-input" name="guestCount" type="number" min={1} max={5000} required defaultValue={item?.guestCount ?? ""} /></label>
                     <label className="ap-field">Menü<select className="ap-input" name="menu" required defaultValue={item?.menu ?? "etli"}>{VENUE_MENUS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select></label>
                   </>
-                ) : <label className="ap-field">Süre (dakika)<input className="ap-input" name="durationMin" type="number" min={1} max={720} required defaultValue={item?.durationMin ?? 60} /></label>}
+                ) : <label className="ap-field">Süre (dakika)<input className="ap-input" name="durationMin" type="number" min={1} max={720} required value={minutes} readOnly={dType !== "saatlik"} onChange={(e) => setMinutes(e.target.value)} /></label>}
               </div>
+              {!venue && (
+                <div className="sv-dtype" role="radiogroup" aria-label="Süre tipi">
+                  {(["tam", "yarim", "saatlik"] as const).map((t) => (
+                    <button key={t} type="button" role="radio" aria-checked={dType === t} className="sv-dtype__btn" onClick={() => pickType(t)}>
+                      <strong>{DURATION_LABEL[t]}</strong><small>{t === "tam" ? "10 saat" : t === "yarim" ? "5 saat" : "Seans bazlı"}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
             </section>
             <section className="dr-sec">
               <h3 className="dr-sec__title">Fiyat ve kârlılık</h3>
@@ -188,6 +227,26 @@ function ServiceDrawer({ base, item, venue, onClose, onSaved }: { base: string; 
                 <label className="ap-field">Tahmini maliyet (TL)<input className="ap-input" name="costTl" type="number" min={0} step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="Ekip, ekipman, baskı…" /></label>
               </div>
               <p className="ca-muted">{margin === null ? "Maliyet girerseniz kâr marjı hesaplanır." : `Tahmini kâr: ${TL(p - c)} · marj %${margin}`}</p>
+              <div className="dr-grid">
+                <label className="ap-field">En az kapora (TL)<input className="ap-input" inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} placeholder="0" /></label>
+                <label className="ap-field">KDV oranı
+                  <select className="ap-input" value={vatRate} onChange={(e) => setVatRate(Number(e.target.value))}>{[20, 10, 1, 0].map((r) => <option key={r} value={r}>{r === 0 ? "KDV yok" : `%${r}`}</option>)}</select>
+                </label>
+              </div>
+              {vatRate > 0 && <label className="st-check"><input type="checkbox" checked={vatIn} onChange={(e) => setVatIn(e.target.checked)} /><span><strong>Fiyata KDV dahil</strong><small>{p > 0 ? `KDV hariç ${TL(net)} · KDV ${TL(gross - net)} · Toplam ${TL(gross)}` : "Satış fiyatının KDV içerip içermediği."}</small></span></label>}
+              {dep > 0 && p > 0 && <p className="ca-muted">Kapora, fiyatın %{Math.round((dep / p) * 100)}'i. {dep > p ? "Kapora fiyatı aşamaz." : ""}</p>}
+            </section>
+            <section className="dr-sec">
+              <h3 className="dr-sec__title">Teslim edilecek ürünler</h3>
+              <p className="ca-muted">Albüm, dijital dosya, klip gibi teslimatları adet veya açıklamayla ekleyin. Tekliflerde ve müşteri sayfasında görünür.</p>
+              {deliv.map((d, i) => (
+                <div key={d.k} className="sv-deliv-row">
+                  <input className="ap-input" aria-label={`${i + 1}. ürün`} value={d.name} maxLength={80} placeholder="35×65 cm panoramik albüm" onChange={(e) => setDeliv((x) => x.map((y) => (y.k === d.k ? { ...y, name: e.target.value } : y)))} />
+                  <input className="ap-input" aria-label={`${i + 1}. ürün adedi`} value={d.qty} maxLength={30} placeholder="25 yaprak" onChange={(e) => setDeliv((x) => x.map((y) => (y.k === d.k ? { ...y, qty: e.target.value } : y)))} />
+                  <button type="button" className="ap-icon-btn ap-icon-btn--box" aria-label={`${i + 1}. ürünü kaldır`} onClick={() => setDeliv((x) => x.filter((y) => y.k !== d.k))}>✕</button>
+                </div>
+              ))}
+              <button type="button" className="btn btn--ghost btn--sm" disabled={deliv.length >= 20} onClick={() => setDeliv((x) => [...x, { k: Math.max(0, ...x.map((y) => y.k)) + 1, name: "", qty: "" }])}>+ Teslimat kalemi ekle</button>
             </section>
             <section className="dr-sec">
               <h3 className="dr-sec__title">Paket kapsamı</h3>

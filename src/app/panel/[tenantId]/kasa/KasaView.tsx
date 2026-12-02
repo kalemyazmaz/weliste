@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { maskPhone } from "@/lib/phone-mask";
 import type { LedgerView } from "@/lib/ledger";
 import type { KasaOverview } from "@/lib/kasa-overview";
 
@@ -20,18 +21,25 @@ const METHOD: Record<string, string> = { nakit: "Nakit kasa", kart: "Kart / POS"
 const short = (n: number) => (Math.abs(n) >= 1000 ? `₺${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format(n / 1000)}k` : `₺${Math.round(n)}`);
 const pct = (cur: number, prev: number) => (prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null);
 
-export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, staff, services, products, customers, personel }: {
+const CAT_COLORS = ["#0E3A47", "#C89454", "#1F8F78", "#9AA5A8"];
+
+export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, staff, services, products, customers, personel, isOwner, maskPhones }: {
   tenantId: string; view: LedgerView; overview: KasaOverview; sekme: string; donem: string; kategori: string; q: string; staff: Array<{ id: string; name: string }>;
   services: Array<{ id: string; name: string; priceTl: number }>; products: Array<{ id: string; name: string; priceTl: number }>;
-  customers: Array<{ phone: string; name: string }>; personel: string;
+  customers: Array<{ phone: string; name: string }>; personel: string; isOwner: boolean; maskPhones: boolean;
 }) {
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
   const [adding, setAdding] = useState<null | "gelir" | "gider">(null);
+  // Mobil "+" menüsünden gelen istek: ?ekle=gelir|gider&n=… (n her dokunuşta değişir).
+  const ekle = sp.get("ekle");
+  const ekleKey = ekle === "gelir" || ekle === "gider" ? `${ekle}:${sp.get("n") ?? ""}` : null;
+  useEffect(() => { if (ekleKey) setAdding(ekleKey.split(":")[0] as "gelir" | "gider"); }, [ekleKey]);
 
   function go(patch: Record<string, string>) {
     const next = new URLSearchParams(sp.toString());
+    next.delete("ekle"); next.delete("n");
     for (const [k, v] of Object.entries(patch)) { if (v) next.set(k, v); else next.delete(k); }
     router.push(`${path}?${next.toString()}`);
   }
@@ -83,6 +91,11 @@ export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, 
         </div>
       </section>
 
+      <div className="ks-mact">
+        <button type="button" className="btn btn--primary" onClick={() => setAdding("gelir")}><Svg d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v8M8 12h8" />Tahsilat yap</button>
+        <button type="button" className="btn btn--ghost" onClick={() => setAdding("gider")}><Svg d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12h8" />Gider ekle</button>
+      </div>
+
       <div className="ks-layout">
         <div className="ks-main">
           <section className="ks-card">
@@ -109,7 +122,7 @@ export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, 
             <header className="ks-card__head">
               <div><h2>Kasa defteri ve hareketler</h2><p>Seçili dönemdeki gelir, gider ve personel ödemeleri</p></div>
               <div className="ap-tabs" role="tablist" aria-label="İşlem türü">
-                {SEKMELER.map(([k, l]) => <button key={k} role="tab" aria-selected={sekme === k} type="button" className="ap-tab" onClick={() => go({ sekme: k })}>{l}{k !== "personel" && sekme === "tumu" ? ` (${counts[k as "tumu" | "gelir" | "gider"]})` : ""}</button>)}
+                {SEKMELER.filter(([k]) => isOwner || k !== "personel").map(([k, l]) => <button key={k} role="tab" aria-selected={sekme === k} type="button" className="ap-tab" onClick={() => go({ sekme: k })}>{l}{k !== "personel" && sekme === "tumu" ? ` (${counts[k as "tumu" | "gelir" | "gider"]})` : ""}</button>)}
               </div>
             </header>
             <div className="ks-filters">
@@ -140,7 +153,7 @@ export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, 
                   return (
                     <div key={e.id} className="ks-tr" role="row">
                       <span role="cell" className="ks-date">{D.format(new Date(e.occurredAt))}<small>#{e.receiptNo}</small></span>
-                      <span role="cell" className="ks-desc"><strong>{e.description || e.category}</strong><small>{[e.staffName, e.customerPhone ? `+${e.customerPhone}` : null].filter(Boolean).join(" · ") || "—"}</small></span>
+                      <span role="cell" className="ks-desc"><strong>{e.description || e.category}</strong><small>{[e.staffName, e.customerPhone ? (maskPhones ? maskPhone(e.customerPhone) : `+${e.customerPhone}`) : null].filter(Boolean).join(" · ") || "—"}</small></span>
                       <span role="cell"><span className="ks-method"><i aria-hidden="true" className={`is-${e.method}`} />{({ nakit: "Nakit", kart: "Kart", havale: "Havale" } as Record<string, string>)[e.method] ?? e.method}</span></span>
                       <span role="cell"><span className={`ks-cat ${isIn ? "is-in" : "is-out"}`}>{isIn ? "Gelir" : "Gider"} / {e.category}</span></span>
                       <span role="cell" className={`ks-amt ${isIn ? "ks-in" : ""}`}>{isIn ? "+" : "−"}{TRY.format(e.amountTl)}</span>
@@ -178,26 +191,31 @@ export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, 
           <section className="ks-card">
             <header className="ks-card__head"><div><h2>Gider kategori dağılımı</h2><p>Bu ay</p></div></header>
             {o.expenseCats.length === 0 ? <p className="ap-flow__empty">Bu ay gider kaydı yok.</p> : (
+              <>
+              <div className="ks-stack" role="img" aria-label={o.expenseCats.map((c) => `${c.category} %${Math.round(c.share * 100)}`).join(", ")}>
+                {o.expenseCats.map((c, i) => <i key={c.category} style={{ flexGrow: Math.max(0.02, c.share), background: CAT_COLORS[i % CAT_COLORS.length] }} />)}
+              </div>
               <ul className="ks-cats">
                 {o.expenseCats.map((c, i) => (
                   <li key={c.category}>
-                    <span className="ks-cats__row"><span>{c.category}</span><b>{TL0.format(c.total)} (%{Math.round(c.share * 100)})</b></span>
-                    <span className="cr-bar" aria-hidden="true"><i style={{ width: `${Math.max(2, c.share * 100)}%`, background: ["#0E3A47", "#C89454", "#1F8F78", "#9AA5A8"][i % 4] }} /></span>
+                    <span className="ks-cats__row"><span><i className="ks-cats__sw" style={{ background: CAT_COLORS[i % CAT_COLORS.length] }} aria-hidden="true" />{c.category}</span><b>{TL0.format(c.total)} (%{Math.round(c.share * 100)})</b></span>
+                    <span className="cr-bar" aria-hidden="true"><i style={{ width: `${Math.max(2, c.share * 100)}%`, background: CAT_COLORS[i % CAT_COLORS.length] }} /></span>
                   </li>
                 ))}
                 <li className="ks-cats__total"><span>Bu ay toplam gider</span><b>{TL0.format(o.month.expense)}</b></li>
               </ul>
+              </>
             )}
           </section>
         </aside>
       </div>
 
-      {adding && <LedgerForm tenantId={tenantId} initialKind={adding} staff={staff} services={services} products={products} customers={customers} categories={view.categories} onClose={() => setAdding(null)} />}
+      {adding && <LedgerForm tenantId={tenantId} initialKind={adding} staff={staff} services={services} products={products} customers={customers} categories={view.categories} isOwner={isOwner} maskPhones={maskPhones} onClose={() => setAdding(null)} />}
     </div>
   );
 }
 
-function LedgerForm({ tenantId, initialKind = "gelir", staff, services, products, customers, onClose }: {
+function LedgerForm({ tenantId, initialKind = "gelir", staff, services, products, customers, onClose, isOwner, maskPhones }: {
   tenantId: string;
   initialKind?: "gelir" | "gider";
   staff: Array<{ id: string; name: string }>;
@@ -206,7 +224,10 @@ function LedgerForm({ tenantId, initialKind = "gelir", staff, services, products
   customers: Array<{ phone: string; name: string }>;
   categories: string[];
   onClose: () => void;
+  isOwner: boolean;
+  maskPhones: boolean;
 }) {
+  const ph = (p: string) => (maskPhones ? maskPhone(p) : p);
   const router = useRouter();
   const today = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/Istanbul" }).format(new Date());
   const [kind, setKind] = useState<"gelir" | "gider">(initialKind);
@@ -222,7 +243,7 @@ function LedgerForm({ tenantId, initialKind = "gelir", staff, services, products
 
   const total = items.reduce((a, i) => a + (Number(i.amount) || 0), 0);
   const custHits = custQ.trim().length >= 2
-    ? customers.filter((c) => c.name.toLocaleLowerCase("tr-TR").includes(custQ.trim().toLocaleLowerCase("tr-TR")) || c.phone.includes(custQ.trim())).slice(0, 5)
+    ? customers.filter((c) => c.name.toLocaleLowerCase("tr-TR").includes(custQ.trim().toLocaleLowerCase("tr-TR")) || (!maskPhones && c.phone.includes(custQ.trim()))).slice(0, 5)
     : [];
   const chip = (active: boolean) => ({ flex: 1, padding: "10px 12px", borderRadius: 12, border: "1px solid var(--line)", cursor: "pointer", fontWeight: 700, background: active ? "var(--accent)" : "transparent", color: active ? "#fff" : "var(--text)" } as const);
 
@@ -255,7 +276,7 @@ function LedgerForm({ tenantId, initialKind = "gelir", staff, services, products
     router.refresh();
   }
 
-  const chipLabels = kind === "gelir" ? (products.length > 0 ? ["Hizmet", "Ürün"] : ["Hizmet"]) : ["Personel"];
+  const chipLabels = kind === "gelir" ? (products.length > 0 ? ["Hizmet", "Ürün"] : ["Hizmet"]) : isOwner ? ["Personel"] : [];
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Yeni kasa kaydı" onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(5, 12, 20, .6)", display: "grid", placeItems: "center", padding: 16, zIndex: 50 }}>
@@ -311,7 +332,7 @@ function LedgerForm({ tenantId, initialKind = "gelir", staff, services, products
           <span style={{ fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Müşteri (isteğe bağlı)</span>
           {customer ? (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", borderRadius: 12, background: "var(--subtle)" }}>
-              <span>{customer.name || "İsimsiz"} · {customer.phone}</span>
+              <span>{customer.name || "İsimsiz"} · {ph(customer.phone)}</span>
               <button type="button" onClick={() => setCustomer(null)} aria-label="Müşteriyi kaldır" style={{ border: 0, background: "transparent", color: "var(--text)", cursor: "pointer" }}>✕</button>
             </div>
           ) : (
@@ -320,7 +341,7 @@ function LedgerForm({ tenantId, initialKind = "gelir", staff, services, products
               {custHits.length > 0 && (
                 <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 4 }}>
                   {custHits.map((c) => (
-                    <li key={c.phone}><button type="button" onClick={() => { setCustomer(c); setCustQ(""); }} style={{ width: "100%", textAlign: "left", padding: 10, borderRadius: 10, border: "1px solid var(--line)", background: "transparent", color: "var(--text)", cursor: "pointer" }}>{c.name || "İsimsiz"} · {c.phone}</button></li>
+                    <li key={c.phone}><button type="button" onClick={() => { setCustomer(c); setCustQ(""); }} style={{ width: "100%", textAlign: "left", padding: 10, borderRadius: 10, border: "1px solid var(--line)", background: "transparent", color: "var(--text)", cursor: "pointer" }}>{c.name || "İsimsiz"} · {ph(c.phone)}</button></li>
                   ))}
                 </ul>
               )}

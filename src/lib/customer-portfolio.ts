@@ -12,6 +12,8 @@ export interface PortfolioRow extends CustomerRow {
   balanceTl: number;     // açık bakiye
   lifetimeTl: number;    // kasaya giren toplam ödeme
   contract: "taslak" | "imzalandi" | null;
+  eventDate: string | null; // düğün / etkinlik tarihi (profil)
+  tags: string[];
 }
 export interface PortfolioSummary { customers: number; activeContracts: number; signedContracts: number; balanceTl: number; withBalance: number; monthAppts: number; weekAppts: number }
 
@@ -59,6 +61,8 @@ export async function getPortfolio(db: Db, tenantId: string, scope: Scope = ALL_
        FROM appointments WHERE status <> 'iptal' AND ($1::boolean OR staff_id = $2)`,
       [all, staff, monthStart.toISOString(), monthEnd.toISOString(), weekStart.toISOString(), weekEnd.toISOString()],
     );
+    const ev = await tx.query<{ phone: string; d: string | null; tags: string[] }>("SELECT customer_phone AS phone, event_date::text AS d, tags FROM customer_profiles WHERE event_date IS NOT NULL OR cardinality(tags) > 0");
+    const evBy = new Map(ev.rows.map((r) => [r.phone, r]));
     const nextBy = new Map(next.rows.map((r) => [r.phone, r.service]));
     const openBy = new Map(open.rows.map((r) => [r.phone, { total: Number(r.total), paid: Number(r.paid) }]));
     const lifeBy = new Map(life.rows.map((r) => [r.phone, Number(r.t)]));
@@ -72,6 +76,8 @@ export async function getPortfolio(db: Db, tenantId: string, scope: Scope = ALL_
         billedTl: round(o.total), paidTl: round(o.paid), balanceTl: round(Math.max(0, o.total - o.paid)),
         lifetimeTl: round(lifeBy.get(c.phone) ?? 0),
         contract: conBy.get(c.phone) ?? null,
+        eventDate: evBy.get(c.phone)?.d ?? null,
+        tags: evBy.get(c.phone)?.tags ?? [],
       };
     });
     const contracts = [...conBy.entries()].filter(([p]) => visible.has(p));

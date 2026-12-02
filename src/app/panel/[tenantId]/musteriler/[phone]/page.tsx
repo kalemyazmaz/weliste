@@ -1,3 +1,5 @@
+import { permsFor } from "@/lib/staff-perms";
+import { getInstallmentPlan } from "@/lib/installments";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { currentUser, membershipRole } from "@/lib/auth";
@@ -32,13 +34,15 @@ export default async function CustomerPage({ params }: { params: Promise<{ tenan
   const detail = await getCustomerDetail(db, tenantId, phone, scope);
   if (!detail) notFound();
   const isOwner = role === "owner";
+  const perms = await permsFor(db, tenantId, user.id, role);
+  const plan = await getInstallmentPlan(db, tenantId, phone, scope);
   const [modules, account, contracts, services, staff] = await Promise.all([
     getModules(db, tenantId), getCustomerAccount(db, tenantId, phone, scope), listCustomerContracts(db, tenantId, phone, scope),
     listServices(db, tenantId), listStaff(db, tenantId),
   ]);
   const products = modules.products ? await listProducts(db, tenantId) : null;
-  // Toplam ödeme (kasaya bu müşteri adına giren) yalnızca sahip için.
-  const lifetime = isOwner
+  // Toplam ödeme (kasaya bu müşteri adına giren) yalnızca sahip ve kasa yetkili personel için.
+  const lifetime = perms.finance
     ? Number((await withTenant(db, tenantId, (tx) => tx.query<{ t: string }>("SELECT COALESCE(sum(amount_tl), 0)::text AS t FROM ledger_entries WHERE kind = 'gelir' AND customer_phone = $1", [phone]))).rows[0].t)
     : null;
   const staffNames = Object.fromEntries(staff.map((s) => [s.id, s.name]));
@@ -57,6 +61,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ tenan
         staffNames={staffNames}
         services={services.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, priceTl: s.priceTl }))}
         products={products}
+        maskPhones={perms.hidePhones}
+        plan={plan}
+        canPlan={perms.finance}
       />
     </PanelShell>
   );

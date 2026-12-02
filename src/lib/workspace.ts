@@ -11,7 +11,38 @@ import { isVenueMenu } from "./venue-catalog";
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 // ---------- Hizmetler ----------
-export interface ServiceRow { id: string; name: string; priceTl: number; durationMin: number; guestCount: number | null; menu: string | null; features: string[]; costTl: number; tag: string; active: boolean }
+export type ServiceKind = "paket" | "hizmet";
+export type DurationType = "tam" | "yarim" | "saatlik";
+export interface Deliverable { name: string; qty: string }
+export interface ServiceRow {
+  id: string; name: string; priceTl: number; durationMin: number; guestCount: number | null; menu: string | null; features: string[]; costTl: number; tag: string; active: boolean;
+  kind: ServiceKind; durationType: DurationType; depositTl: number; vatRate: number; vatIncluded: boolean; deliverables: Deliverable[];
+}
+export const VAT_RATES = [0, 1, 10, 20] as const;
+
+// Paket / teklif alanları: tür, süre tipi, kapora, KDV ve teslim edilecek ürünler. undefined = gönderilmedi (değişmez).
+function offerFields(b: Record<string, unknown>, price: number, bad: string[]) {
+  const kind = b.kind === undefined ? undefined : b.kind === "hizmet" ? "hizmet" : b.kind === "paket" ? "paket" : (bad.push("kind"), undefined);
+  const durationType = b.durationType === undefined ? undefined : ["tam", "yarim", "saatlik"].includes(String(b.durationType)) ? (String(b.durationType) as DurationType) : (bad.push("durationType"), undefined);
+  let depositTl: number | undefined;
+  if (b.depositTl !== undefined) {
+    depositTl = b.depositTl === "" || b.depositTl === null ? 0 : Number(String(b.depositTl).replace(",", "."));
+    if (!Number.isFinite(depositTl) || depositTl < 0 || (price > 0 && depositTl > price)) bad.push("depositTl");
+  }
+  let vatRate: number | undefined;
+  if (b.vatRate !== undefined) { vatRate = Number(b.vatRate); if (!(VAT_RATES as readonly number[]).includes(vatRate)) bad.push("vatRate"); }
+  const vatIncluded = b.vatIncluded === undefined ? undefined : b.vatIncluded === true || b.vatIncluded === "true";
+  let deliverables: Deliverable[] | undefined;
+  if (b.deliverables !== undefined) {
+    const list = Array.isArray(b.deliverables) ? b.deliverables : [];
+    deliverables = list.map((x) => {
+      const o = (x ?? {}) as Record<string, unknown>;
+      return { name: typeof o.name === "string" ? o.name.trim() : "", qty: typeof o.qty === "string" ? o.qty.trim() : "" };
+    }).filter((x) => x.name);
+    if (deliverables.length > 20 || deliverables.some((x) => x.name.length > 80 || x.qty.length > 30)) bad.push("deliverables");
+  }
+  return { kind, durationType, depositTl, vatRate, vatIncluded, deliverables };
+}
 
 // Düğün salonu hizmetinde kişi sayısı ve menü zorunludur; diğer sektörlerde bu alanlar kullanılmaz.
 function venueFields(sector: string | null | undefined, b: Record<string, unknown>, bad: string[]): { guestCount: number | null; menu: string | null } {
@@ -24,10 +55,13 @@ function venueFields(sector: string | null | undefined, b: Record<string, unknow
 
 export async function listServices(db: Db, tenantId: string): Promise<ServiceRow[]> {
   return withTenant(db, tenantId, async (tx) => {
-    const r = await tx.query("SELECT id, name, price_tl::text AS price_tl, duration_min, guest_count, menu, features, cost_tl::text AS cost_tl, tag, active FROM services ORDER BY created_at");
+    const r = await tx.query("SELECT id, name, price_tl::text AS price_tl, duration_min, guest_count, menu, features, cost_tl::text AS cost_tl, tag, active, kind, duration_type, deposit_tl::text AS deposit_tl, vat_rate, vat_included, deliverables FROM services ORDER BY created_at");
     return r.rows.map((x) => ({
       id: String(x.id), name: String(x.name), priceTl: Number(x.price_tl), durationMin: Number(x.duration_min), guestCount: x.guest_count === null ? null : Number(x.guest_count), menu: x.menu ? String(x.menu) : null,
       features: String(x.features ?? "").split("\n").map((l) => l.trim()).filter(Boolean), costTl: Number(x.cost_tl ?? 0), tag: String(x.tag ?? ""), active: x.active !== false,
+      kind: x.kind === "hizmet" ? "hizmet" : "paket", durationType: (["tam", "yarim", "saatlik"].includes(String(x.duration_type)) ? x.duration_type : "saatlik") as DurationType,
+      depositTl: Number(x.deposit_tl ?? 0), vatRate: Number(x.vat_rate ?? 20), vatIncluded: x.vat_included !== false,
+      deliverables: Array.isArray(x.deliverables) ? (x.deliverables as Deliverable[]).map((d) => ({ name: String(d.name ?? ""), qty: String(d.qty ?? "") })) : [],
     }));
   });
 }
@@ -56,10 +90,12 @@ export async function addService(db: Db, tenantId: string, raw: unknown, actor?:
   const tenant = await getTenant(db, tenantId);
   const venue = venueFields(tenant?.sector, b, bad);
   const pkg = packageFields(b, bad);
+  const offer = offerFields(b, price, bad);
   if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
     const id = randomUUID();
     await tx.query("INSERT INTO services (id, tenant_id, name, price_tl, duration_min, guest_count, menu, features, cost_tl, tag, active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)", [id, tenantId, name, price, duration, venue.guestCount, venue.menu, pkg.features, pkg.costTl, pkg.tag, pkg.active]);
+    await writeOffer(tx, id, offer);
     await audit(tx, tenantId, actor, "service.add", id, { name });
   });
 }
@@ -76,6 +112,7 @@ export async function updateService(db: Db, tenantId: string, id: string, raw: u
   const tenant = await getTenant(db, tenantId);
   const venue = venueFields(tenant?.sector, b, bad);
   const pkg = packageFields(b, bad);
+  const offer = offerFields(b, price, bad);
   if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
     // Gönderilmeyen paket alanları korunur (eski istemciler yalnızca ad/süre/fiyat gönderir).
@@ -87,8 +124,17 @@ export async function updateService(db: Db, tenantId: string, id: string, raw: u
       [id, name, price, duration, venue.guestCount, venue.menu, b.features !== undefined, pkg.features, b.costTl !== undefined, pkg.costTl, b.tag !== undefined, pkg.tag, b.active !== undefined, pkg.active],
     );
     if (!r.rows.length) throw new AppError(404, "not_found");
+    await writeOffer(tx, id, offer);
     await audit(tx, tenantId, actor, "service.update", id, { name });
   });
+}
+
+async function writeOffer(tx: { query: (q: string, p?: unknown[]) => Promise<unknown> }, id: string, o: ReturnType<typeof offerFields>): Promise<void> {
+  await tx.query(
+    `UPDATE services SET kind = COALESCE($2, kind), duration_type = COALESCE($3, duration_type), deposit_tl = COALESCE($4, deposit_tl),
+       vat_rate = COALESCE($5, vat_rate), vat_included = COALESCE($6, vat_included), deliverables = COALESCE($7::jsonb, deliverables) WHERE id = $1`,
+    [id, o.kind ?? null, o.durationType ?? null, o.depositTl ?? null, o.vatRate ?? null, o.vatIncluded ?? null, o.deliverables ? JSON.stringify(o.deliverables) : null],
+  );
 }
 
 export async function deleteService(db: Db, tenantId: string, id: string, actor?: string): Promise<void> {
@@ -100,12 +146,26 @@ export async function deleteService(db: Db, tenantId: string, id: string, actor?
 }
 
 // ---------- Personel ----------
-export interface StaffRow { id: string; name: string; role: string; userId: string | null; active: boolean }
+export interface StaffRow { id: string; name: string; role: string; userId: string | null; active: boolean; color: string; viewAll: boolean; finance: boolean; hidePhones: boolean }
+
+export { STAFF_COLORS } from "./staff-colors";
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+
+// Renk ve yetki anahtarları: yalnızca gönderilen alanlar döner (undefined = değişmez).
+function staffExtras(b: Record<string, unknown>, bad: string[]) {
+  let color: string | undefined;
+  if ("color" in b) { color = typeof b.color === "string" ? b.color.trim() : ""; if (color && !HEX.test(color)) bad.push("color"); }
+  const flag = (k: string) => (k in b ? b[k] === true || b[k] === "true" : undefined);
+  return { color, viewAll: flag("viewAll"), finance: flag("finance"), hidePhones: flag("hidePhones") };
+}
 
 export async function listStaff(db: Db, tenantId: string): Promise<StaffRow[]> {
   return withTenant(db, tenantId, async (tx) => {
-    const r = await tx.query("SELECT id, name, role, user_id, active FROM staff ORDER BY created_at");
-    return r.rows.map((x) => ({ id: String(x.id), name: String(x.name), role: String(x.role), userId: x.user_id ? String(x.user_id) : null, active: Boolean(x.active) }));
+    const r = await tx.query("SELECT id, name, role, user_id, active, color, view_all, finance, hide_phones FROM staff ORDER BY created_at");
+    return r.rows.map((x) => ({
+      id: String(x.id), name: String(x.name), role: String(x.role), userId: x.user_id ? String(x.user_id) : null, active: Boolean(x.active),
+      color: String(x.color ?? ""), viewAll: Boolean(x.view_all), finance: Boolean(x.finance), hidePhones: Boolean(x.hide_phones),
+    }));
   });
 }
 
@@ -113,10 +173,14 @@ export async function addStaff(db: Db, tenantId: string, raw: unknown, actor?: s
   const b = (raw ?? {}) as Record<string, unknown>;
   const name = clean(b.name, 120);
   const role = clean(b.role, 80);
-  if (name.length < 2) throw new AppError(422, "validation", ["name"]);
+  const bad: string[] = [];
+  if (name.length < 2) bad.push("name");
+  const x = staffExtras(b, bad);
+  if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
     const id = randomUUID();
-    await tx.query("INSERT INTO staff (id, tenant_id, name, role) VALUES ($1, $2, $3, $4)", [id, tenantId, name, role]);
+    await tx.query("INSERT INTO staff (id, tenant_id, name, role, color, view_all, finance, hide_phones) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+      [id, tenantId, name, role, x.color ?? "", x.viewAll ?? false, x.finance ?? false, x.hidePhones ?? false]);
     await audit(tx, tenantId, actor, "staff.add", id, { name });
   });
 }
@@ -128,10 +192,16 @@ export async function updateStaff(db: Db, tenantId: string, id: string, raw: unk
   if (name !== null && name.length < 2) throw new AppError(422, "validation", ["name"]);
   const role = "role" in b ? clean(b.role, 80) : null;
   const active = "active" in b ? (b.active === true || b.active === "true") : null;
+  const bad: string[] = [];
+  const x = staffExtras(b, bad);
+  if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
+    const before = await tx.query<{ view_all: boolean; finance: boolean; hide_phones: boolean }>("SELECT view_all, finance, hide_phones FROM staff WHERE id = $1", [id]);
     const r = await tx.query(
-      "UPDATE staff SET name = COALESCE($2, name), role = COALESCE($3, role), active = COALESCE($4, active) WHERE id = $1 RETURNING id, name",
-      [id, name, role, active],
+      `UPDATE staff SET name = COALESCE($2, name), role = COALESCE($3, role), active = COALESCE($4, active),
+         color = COALESCE($5, color), view_all = COALESCE($6, view_all), finance = COALESCE($7, finance), hide_phones = COALESCE($8, hide_phones)
+       WHERE id = $1 RETURNING id, name, view_all, finance, hide_phones`,
+      [id, name, role, active, x.color ?? null, x.viewAll ?? null, x.finance ?? null, x.hidePhones ?? null],
     );
     if (!r.rows.length) throw new AppError(404, "not_found");
     // Hesap bağlantısı yalnızca "userId" gönderildiğinde değişir. Bağlı kullanıcı işletmenin üyesi olmalıdır.
@@ -145,7 +215,11 @@ export async function updateStaff(db: Db, tenantId: string, id: string, raw: unk
       }
       await tx.query("UPDATE staff SET user_id = $2 WHERE id = $1", [id, userId]);
     }
-    await audit(tx, tenantId, actor, "staff.update", id, { name: String(r.rows[0].name) });
+    // Yetki değişiklikleri denetim kaydına önce/sonra olarak yazılır.
+    const b0 = before.rows[0], a0 = r.rows[0];
+    const perms = b0 && (b0.view_all !== a0.view_all || b0.finance !== a0.finance || b0.hide_phones !== a0.hide_phones)
+      ? { perms: { viewAll: a0.view_all, finance: a0.finance, hidePhones: a0.hide_phones }, permsBefore: { viewAll: b0.view_all, finance: b0.finance, hidePhones: b0.hide_phones } } : {};
+    await audit(tx, tenantId, actor, "staff.update", id, { name: String(a0.name), ...perms });
   });
 }
 

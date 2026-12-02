@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import { CustomerModal } from "./CustomerModal";
 import type { CatalogItem } from "./CustomerAccount";
 import { DATE_FMT, initial, phoneLabel } from "./format";
+import { maskPhone } from "@/lib/phone-mask";
 
 // Müşteri portföyü (Stitch "Müşteri Portföyü & CRM"): göstergeler, arama, sekmeler, liste/kart görünümü, sayfalama.
 
 export interface CustomerCard {
   phone: string; name: string; email: string; photo: string | null; total: number; lastStartsAt: string | null; nextStartsAt: string | null;
   nextService: string | null; billedTl: number; paidTl: number; balanceTl: number; lifetimeTl: number; contract: "taslak" | "imzalandi" | null;
+  eventDate: string | null; tags: string[];
 }
 export interface Summary { customers: number; activeContracts: number; signedContracts: number; balanceTl: number; withBalance: number; monthAppts: number; weekAppts: number }
 
@@ -33,10 +35,11 @@ function status(c: CustomerCard): { label: string; tone: "ok" | "teal" | "warn" 
   return { label: "Yeni kayıt", tone: "muted" };
 }
 
-export function CustomersView({ tenantId, customers, summary, staffNames, isOwner, notes, services, products }: {
+export function CustomersView({ tenantId, customers, summary, staffNames, isOwner, notes, services, products, maskPhones = false }: {
   tenantId: string; customers: CustomerCard[]; summary: Summary; staffNames: Record<string, string>; isOwner: boolean; notes: boolean;
-  services: CatalogItem[]; products: CatalogItem[] | null;
+  services: CatalogItem[]; products: CatalogItem[] | null; maskPhones?: boolean;
 }) {
+  const phoneText = (p: string) => (maskPhones ? maskPhone(p) : phoneLabel(p));
   const router = useRouter();
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<Tab>("tumu");
@@ -47,6 +50,14 @@ export function CustomersView({ tenantId, customers, summary, staffNames, isOwne
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Mobil "+" menüsünden gelen "yeni müşteri" isteği (?ekle=1&n=…).
+  const sp = useSearchParams();
+  const wantAdd = sp.get("ekle") === "1" ? sp.get("n") ?? "1" : null;
+  useEffect(() => {
+    if (!wantAdd) return;
+    setAdding(true);
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".cr-add input[name=name]")?.focus());
+  }, [wantAdd]);
 
   const counts: Record<Tab, number> = {
     tumu: customers.length,
@@ -60,7 +71,7 @@ export function CustomersView({ tenantId, customers, summary, staffNames, isOwne
     const d = q.replace(/\D/g, "");
     const list = customers.filter((c) =>
       (tab === "tumu" || (tab === "yaklasan" && c.nextStartsAt) || (tab === "bakiye" && c.balanceTl > 0) || (tab === "sozlesme" && c.contract) || (tab === "randevusuz" && c.total === 0)) &&
-      (!s || c.name.toLocaleLowerCase("tr-TR").includes(s) || c.email.toLocaleLowerCase("tr-TR").includes(s) || (d.length >= 3 && c.phone.includes(d))));
+      (!s || c.name.toLocaleLowerCase("tr-TR").includes(s) || c.email.toLocaleLowerCase("tr-TR").includes(s) || c.tags.some((t) => t.toLocaleLowerCase("tr-TR").includes(s.replace(/^#/, ""))) || (!maskPhones && d.length >= 3 && c.phone.includes(d))));
     const by = sort === "ad" ? (a: CustomerCard, b: CustomerCard) => a.name.localeCompare(b.name, "tr")
       : sort === "bakiye" ? (a: CustomerCard, b: CustomerCard) => b.balanceTl - a.balanceTl
       : (a: CustomerCard, b: CustomerCard) => (b.nextStartsAt ?? b.lastStartsAt ?? "").localeCompare(a.nextStartsAt ?? a.lastStartsAt ?? "");
@@ -168,7 +179,8 @@ export function CustomersView({ tenantId, customers, summary, staffNames, isOwne
                     : <span className="cr-av" aria-hidden="true">{initials(c.name)}</span>}
                   <span className="cr-who__text">
                     <Link className="cr-name" href={`/panel/${tenantId}/musteriler/${c.phone}`}>{c.name || "İsimsiz müşteri"}</Link>
-                    <small>{phoneLabel(c.phone)}{c.email ? ` · ${c.email}` : ""}</small>
+                    <small>{phoneText(c.phone)}{c.email ? ` · ${c.email}` : ""}</small>
+                    {(c.eventDate || c.tags.length > 0) && <small className="cr-event">{c.eventDate ? `Etkinlik: ${DATE_FMT.format(new Date(`${c.eventDate}T12:00:00+03:00`))}` : ""}{c.eventDate && c.tags.length ? " · " : ""}{c.tags.slice(0, 3).map((t) => `#${t}`).join(" ")}</small>}
                   </span>
                 </div>
                 <div className="cr-cell" role="cell">
@@ -188,7 +200,7 @@ export function CustomersView({ tenantId, customers, summary, staffNames, isOwne
                 <div className="cr-cell cr-acts" role="cell">
                   <span className={`cr-chip cr-chip--${st.tone}`}>{st.label}</span>
                   <span className="cr-acts__row">
-                    <a className="ap-icon-btn ap-icon-btn--box" href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener noreferrer" aria-label={`${c.name} ile WhatsApp'tan yazış`} title="WhatsApp"><Icon d={I.msg} /></a>
+                    {!maskPhones && <a className="ap-icon-btn ap-icon-btn--box" href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener noreferrer" aria-label={`${c.name} ile WhatsApp'tan yazış`} title="WhatsApp"><Icon d={I.msg} /></a>}
                     <Link className="ap-icon-btn ap-icon-btn--box" href={newAppt(c)} aria-label={`${c.name} için randevu oluştur`} title="Randevu oluştur"><Icon d={I.plus} /></Link>
                     <Link className="btn btn--ghost btn--sm" href={`/panel/${tenantId}/musteriler/${c.phone}`}>Detay ›</Link>
                   </span>
@@ -205,7 +217,7 @@ export function CustomersView({ tenantId, customers, summary, staffNames, isOwne
               <article key={c.phone} className="cr-card">
                 <header>
                   <span className="cr-av" aria-hidden="true">{initials(c.name)}</span>
-                  <span className="cr-who__text"><strong>{c.name || "İsimsiz müşteri"}</strong><small>{phoneLabel(c.phone)}</small></span>
+                  <span className="cr-who__text"><strong>{c.name || "İsimsiz müşteri"}</strong><small>{phoneText(c.phone)}</small></span>
                 </header>
                 <span className={`cr-chip cr-chip--${st.tone}`}>{st.label}</span>
                 <dl>
@@ -240,7 +252,7 @@ export function CustomersView({ tenantId, customers, summary, staffNames, isOwne
       )}
 
       {openPhone && (
-        <CustomerModal tenantId={tenantId} phone={openPhone} isOwner={isOwner} staffNames={staffNames} notes={notes} services={services} products={products} onClose={() => { setOpenPhone(null); router.refresh(); }} />
+        <CustomerModal maskPhones={maskPhones} tenantId={tenantId} phone={openPhone} isOwner={isOwner} staffNames={staffNames} notes={notes} services={services} products={products} onClose={() => { setOpenPhone(null); router.refresh(); }} />
       )}
     </div>
   );
