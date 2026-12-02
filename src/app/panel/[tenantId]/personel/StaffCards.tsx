@@ -65,7 +65,7 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
       </section>
 
       {busyWeek.length > 0 && (
-        <section className="ks-card">
+        <section className="ks-card sf-weekcard">
           <header className="ks-card__head"><div><h2>Haftalık görev dağılımı</h2><p>Ekibin sıradaki işleri</p></div></header>
           <div className="sf-week">
             {busyWeek.map((s) => (
@@ -95,6 +95,8 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
       {staff.length === 0 ? (
         <div className="cr-empty"><p>Henüz personel yok. Randevuları ekip üyelerine atamak için personel ekleyin.</p></div>
       ) : (
+        <>
+        <p className="sf-count">Personel • {shown.length}</p>
         <div className="cr-table" role="table" aria-label="Ekip">
           <div className={`sf-tr cr-thead${isOwner ? "" : " is-basic"}`} role="row">
             <span role="columnheader">Ekip üyesi</span><span role="columnheader">Çalışma modeli</span><span role="columnheader">Bu ayki görevler</span>
@@ -137,19 +139,25 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
             );
           })}
         </div>
+        </>
       )}
 
       {earn && <EarningsDrawer tenantId={tenantId} staffId={earn.id} name={earn.name} onClose={() => { setEarn(null); router.refresh(); }} />}
       {editing && <StaffDrawer key={editing === "new" ? "new" : editing.id} base={base} item={editing === "new" ? null : editing} members={members}
         onEarnings={editing !== "new" && payroll ? () => { const it = editing; setEditing(null); setEarn(it); } : undefined}
+        onToggleActive={editing !== "new" ? () => { const it = editing; setEditing(null); run(api(`${base}/${it.id}`, "PATCH", { active: !it.active })); } : undefined}
         onDelete={editing !== "new" ? () => { const it = editing; if (window.confirm(`${it.name} silinsin mi?`)) { setEditing(null); run(api(`${base}/${it.id}`, "DELETE", {})); } } : undefined} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
     </div>
   );
 }
 
-function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDelete }: { base: string; item: StaffOverviewRow | null; members: Member[]; onClose: () => void; onSaved: () => void; onEarnings?: () => void; onDelete?: () => void }) {
+// Uzmanlık önerileri (Stitch "Personel ekle/düzenle"): dokununca unvan alanına yazılır.
+const ROLE_CHIPS = ["Fotoğrafçı", "Kameraman", "Drone pilotu", "Kurgu & colorist", "Stüdyo asistanı", "Makyöz", "Kuaför", "Organizatör"];
+
+function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDelete, onToggleActive }: { base: string; item: StaffOverviewRow | null; members: Member[]; onClose: () => void; onSaved: () => void; onEarnings?: () => void; onDelete?: () => void; onToggleActive?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [color, setColor] = useState(item?.color ?? "");
+  const [role, setRole] = useState(item?.role ?? "");
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -174,11 +182,25 @@ function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDele
           <button type="button" className="ap-icon-btn" onClick={onClose} aria-label="Kapat"><Svg d="M6 6l12 12M18 6 6 18" size={18} /></button>
         </header>
         <div className="dr-body">
+          {item && (
+            <div className="sf-sum">
+              <span className="sf-av sf-av--xl" aria-hidden="true" style={color ? { background: color } : undefined}>{item.name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toLocaleUpperCase("tr-TR")}</span>
+              <span className="sf-sum__who"><strong>{item.name}</strong><small>{item.role || "Personel"}{item.active ? "" : " · Pasif"}</small></span>
+              <dl className="sf-sum__stats">
+                <div><dt>Bu ay</dt><dd>{item.monthTotal}<small> randevu</small></dd></div>
+                <div><dt>Tamamlanan</dt><dd>{item.monthDone}</dd></div>
+                <div><dt>Getirdiği gelir</dt><dd className="ks-in">{new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(item.incomeTl)}</dd></div>
+              </dl>
+            </div>
+          )}
           <form id="sf-form" className="dr-form" onSubmit={save}>
             <section className="dr-sec">
               <h3 className="dr-sec__title">Kişi bilgileri</h3>
               <label className="ap-field">Ad soyad<input className="ap-input" name="name" required minLength={2} maxLength={120} defaultValue={item?.name} /></label>
-              <label className="ap-field">Uzmanlık / unvan<input className="ap-input" name="role" maxLength={80} defaultValue={item?.role} placeholder="Baş fotoğrafçı, makyaj sanatçısı…" /></label>
+              <label className="ap-field">Uzmanlık / unvan<input className="ap-input" name="role" maxLength={80} value={role} onChange={(e) => setRole(e.target.value)} placeholder="Baş fotoğrafçı, makyaj sanatçısı…" /></label>
+              <div className="sf-roles" role="group" aria-label="Uzmanlık seç">
+                {ROLE_CHIPS.map((r) => <button key={r} type="button" className="sf-role" aria-pressed={role === r} onClick={() => setRole(r)}>{r}</button>)}
+              </div>
               {item && (
                 <label className="ap-field">Bağlı panel hesabı
                   <select className="ap-input" name="userId" defaultValue={item.userId ?? ""}>
@@ -211,9 +233,10 @@ function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDele
             </section>
             {error && <p role="alert" className="ap-error">{error}</p>}
           </form>
-          {item && (onEarnings || onDelete) && (
+          {item && (onEarnings || onDelete || onToggleActive) && (
             <div className="dr-extra">
-              <span><strong>Personel durumu</strong><small>Hakediş ve ödemeleri görün ya da kaydı kaldırın.</small></span>
+              <span><strong>Personel durumu</strong><small>{item.active ? "Pasife alınan personel yeni randevu alamaz; geçmişi korunur." : "Personel pasif. Aktifleştirince yeniden randevu alabilir."}</small></span>
+              {onToggleActive && <button type="button" className="btn btn--ghost btn--sm" onClick={onToggleActive}>{item.active ? "Pasife al" : "Aktifleştir"}</button>}
               {onEarnings && <button type="button" className="btn btn--ghost btn--sm" onClick={onEarnings}>Hakediş</button>}
               {onDelete && <button type="button" className="btn btn--ghost btn--sm dr-extra__del" onClick={onDelete}>Sil</button>}
             </div>

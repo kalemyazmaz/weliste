@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CustomerAccount, type AccountMode, type CatalogItem } from "../CustomerAccount";
 import { CustomerContracts } from "../CustomerContracts";
-import { CustomerModal } from "../CustomerModal";
+import { CustomerEditSheet } from "./CustomerEditSheet";
 import { CustomerNote } from "../CustomerNote";
 import { DATE_FMT, DATE_TIME_FMT, STATUS, phoneLabel } from "../format";
 import { maskPhone } from "@/lib/phone-mask";
@@ -110,15 +110,26 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
           <button type="button" className="is-pay" onClick={() => goFinance("tahsilat")}><span aria-hidden="true"><Svg d={I.wallet} /></span>Tahsilat</button>
           <button type="button" onClick={() => setEditing(true)}><span aria-hidden="true"><Svg d={I.edit} /></span>Düzenle</button>
         </nav>
+        {plan && plan.items.length > 0 ? (
+          <div className="cd-planbox">
+            <dl className="cd-stats">
+              <div><dt>Sözleşme tutarı</dt><dd>{TL(plan.totalTl)}</dd><span>{plan.items.length} dilim</span></div>
+              <div><dt>Tahsil edilen</dt><dd className="is-in">{TL(plan.coveredTl)}</dd><span>{plan.items.filter((i) => i.status === "odendi").length} dilim ödendi</span></div>
+              <div className={plan.remainingTl > 0 ? "is-due" : ""}><dt>Kalan</dt><dd>{TL(plan.remainingTl)}</dd><span>{plan.nextDue ? `Vade ${DATE_FMT.format(new Date(`${plan.nextDue.dueDate}T12:00:00+03:00`))}` : "Tamamlandı"}</span></div>
+            </dl>
+            <div className="cd-planbar"><span className="cr-bar" aria-hidden="true"><i style={{ width: `${plan.totalTl ? Math.round((plan.coveredTl / plan.totalTl) * 100) : 0}%` }} /></span><b>%{plan.totalTl ? Math.round((plan.coveredTl / plan.totalTl) * 100) : 0} tamamlandı</b><button type="button" onClick={() => setTab("finans")}>Detaylar →</button></div>
+          </div>
+        ) : (
         <dl className="cd-stats">
           <div><dt>Toplam ödeme</dt><dd>{lifetime === null ? "—" : TL(lifetime)}</dd><span>Kasaya giren</span></div>
           <div className={balance > 0 ? "is-due" : ""}><dt>Kalan bakiye</dt><dd>{TL(balance)}</dd><span>{account.open.length ? `${account.open.length} açık kalem` : "Borç yok"}</span></div>
           <div><dt>Planlı randevu</dt><dd>{upcoming.length}</dd><span>{d.history.length} toplam kayıt</span></div>
         </dl>
+        )}
       </section>
 
       <nav className="cr-tabs cd-tabs" aria-label="Müşteri bölümleri">
-        {([["genel", "Genel bakış"], ["randevu", `Randevular (${d.history.length})`], ["finans", "Finans ve ödemeler"], ["sozlesme", `Sözleşmeler (${contracts.length})`]] as Array<[Tab, string]>).map(([k, l]) => (
+        {([["genel", "Genel bakış"], ["randevu", `Randevular (${d.history.length})`], ["finans", "Finans & taksit"], ["sozlesme", `Sözleşmeler (${contracts.length})`]] as Array<[Tab, string]>).map(([k, l]) => (
           <button key={k} type="button" className="cr-tabs__btn" aria-pressed={tab === k} onClick={() => { setTab(k); setMode("ozet"); }}>{l}</button>
         ))}
       </nav>
@@ -224,10 +235,7 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
       )}
 
       {tab === "finans" && (
-        <section className="ks-card">
-          <header className="cd-card__head"><span className="cd-ico"><Svg d={I.wallet} /></span><div><h2>Finans ve ödemeler</h2><p>Açık bakiye, satışlar ve ödeme geçmişi</p></div>
-            <span className="cr-acts__row"><button type="button" className="btn btn--ghost btn--sm" onClick={() => setMode("satis")}>Satış yap</button><button type="button" className="btn btn--primary btn--sm" onClick={() => setMode("tahsilat")}>Tahsilat yap</button></span>
-          </header>
+        <div className="cd-fin-tab">
           <InstallmentPlan tenantId={tenantId} phone={d.phone} name={d.name} plan={plan} canEdit={canPlan} maskPhones={maskPhones} payAccount={payAccount} onCollect={() => { setMode("tahsilat"); requestAnimationFrame(() => document.getElementById("cd-account")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
           {payAccount && (
             <section className="ks-card">
@@ -238,9 +246,14 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
               </div>
             </section>
           )}
-          <div id="cd-account" />
-          <CustomerAccount tenantId={tenantId} phone={d.phone} name={d.name} mode={mode} setMode={setMode} services={services} products={products} onBalance={(n) => { setBalance(n); }} />
-        </section>
+          <section className="ks-card">
+          <header className="cd-card__head"><span className="cd-ico"><Svg d={I.wallet} /></span><div><h2>Hesap hareketleri</h2><p>Açık bakiye, satışlar ve ödeme geçmişi</p></div>
+            <span className="cr-acts__row"><button type="button" className="btn btn--ghost btn--sm" onClick={() => setMode("satis")}>Satış yap</button><button type="button" className="btn btn--primary btn--sm" onClick={() => setMode("tahsilat")}>Tahsilat yap</button></span>
+            </header>
+            <div id="cd-account" />
+            <CustomerAccount tenantId={tenantId} phone={d.phone} name={d.name} mode={mode} setMode={setMode} services={services} products={products} onBalance={(n) => { setBalance(n); }} />
+          </section>
+        </div>
       )}
 
       {tab === "sozlesme" && (
@@ -250,7 +263,8 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
         </section>
       )}
 
-      {editing && <CustomerModal maskPhones={maskPhones} tenantId={tenantId} phone={d.phone} isOwner={isOwner} staffNames={staffNames} notes={notes} services={services} products={products} onClose={() => { setEditing(false); router.refresh(); }} />}
+      {editing && <CustomerEditSheet tenantId={tenantId} isOwner={isOwner} maskPhones={maskPhones} onClose={() => setEditing(false)}
+        data={{ phone: d.phone, name: d.name, email: d.email, birthDate: d.birthDate, gender: d.gender, photo: d.photo, eventDate: d.eventDate, venue: d.venue, tags: d.tags }} />}
     </div>
   );
 }
