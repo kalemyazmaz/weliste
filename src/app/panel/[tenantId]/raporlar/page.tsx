@@ -58,7 +58,7 @@ function Chart({ r }: { r: Report }) {
               <span className="db-bar db-bar--in" style={{ height: `${(x.income / max) * 100}%` }} />
               <span className="db-bar db-bar--out" style={{ height: `${(x.expense / max) * 100}%` }} />
             </div>
-            <span className="db-col__label">{i % labelEvery === 0 ? x.label : " "}</span>
+            <span className={`db-col__label${i % (labelEvery * 2) ? " is-alt" : ""}`}>{i % labelEvery === 0 ? <><span className="lbl-long">{x.label}</span><span className="lbl-short">{weekly ? x.label : x.label.split(" ")[0]}</span></> : " "}</span>
             <span className="db-tip" role="tooltip">
               <strong>{weekly ? `${x.label} haftası` : x.label}</strong>
               <span><i className="db-sw db-sw--in" />Gelir {TL(x.income)}</span>
@@ -196,16 +196,16 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
           <h2>Gelir ve gider kalemleri</h2>
           <div className="rp-two">
             <div>
-              <h3>Gelir kalemleri</h3>
+              <h3 className="rp-dot is-in">Gelir kalemleri <small>{gelir.length} kalem</small></h3>
               {gelir.length ? (
-                <table className="rp-table"><thead><tr><th>Kategori</th><th>Adet</th><th>Tutar</th></tr></thead>
+                <table className="rp-table rp-table--items"><thead><tr><th>Kategori</th><th>Adet</th><th>Tutar</th></tr></thead>
                   <tbody>{gelir.map((x) => <tr key={x.category}><td>{x.category}</td><td>{x.count}</td><td>{TL(x.total)}</td></tr>)}</tbody></table>
               ) : <p className="ca-muted">Bu dönemde gelir yok.</p>}
             </div>
             <div>
-              <h3>Gider kalemleri</h3>
+              <h3 className="rp-dot is-out">Gider kalemleri <small>{gider.length} kalem</small></h3>
               {gider.length ? (
-                <table className="rp-table"><thead><tr><th>Kategori</th><th>Adet</th><th>Tutar</th></tr></thead>
+                <table className="rp-table rp-table--items is-out"><thead><tr><th>Kategori</th><th>Adet</th><th>Tutar</th></tr></thead>
                   <tbody>{gider.map((x) => <tr key={x.category}><td>{x.category}</td><td>{x.count}</td><td>{TL(x.total)}</td></tr>)}</tbody></table>
               ) : <p className="ca-muted">Bu dönemde gider yok.</p>}
             </div>
@@ -237,6 +237,7 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
               {r.staff.map((x) => (
                 <article key={x.id ?? "none"} className="rp-member">
                   <span className="sf-av sf-av--lg" aria-hidden="true">{x.name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toLocaleUpperCase("tr-TR")}</span>
+                  <span className="rp-member__pct" data-zero={x.total && x.completed ? undefined : ""}>{x.total ? `%${Math.round((x.completed / x.total) * 100)}` : "—"}</span>
                   <span className="rp-member__who"><strong>{x.name}</strong><small>{x.total} randevu · {x.total ? `%${Math.round((x.completed / x.total) * 100)} tamamlandı` : "randevu yok"}{x.noShow ? ` · ${x.noShow} gelmedi` : ""}</small></span>
                   <span className="rp-member__num"><small>Randevu değeri</small><b>{TL(x.value)}</b></span>
                   <span className="rp-member__num"><small>Kasaya giren</small><b className="ks-in">{TL(x.income)}</b></span>
@@ -256,7 +257,7 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
           </div>
           <h3>En çok ödeme yapan müşteriler</h3>
           {c.top.length ? (
-            <table className="rp-table"><thead><tr><th>Müşteri</th><th>Telefon</th><th>Randevu</th><th>Ödeme</th></tr></thead>
+            <table className="rp-table rp-table--top"><thead><tr><th>Müşteri</th><th>Telefon</th><th>Randevu</th><th>Ödeme</th></tr></thead>
               <tbody>{c.top.map((x) => <tr key={x.phone}><td>{x.name || "İsimsiz"}</td><td>{perms.hidePhones ? maskPhone(x.phone) : `+${x.phone}`}</td><td>{x.visits}</td><td>{TL(x.paid)}</td></tr>)}</tbody></table>
           ) : <p className="ca-muted">Bu dönemde müşteri hareketi yok.</p>}
         </section>
