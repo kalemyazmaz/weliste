@@ -1,6 +1,6 @@
 # Proje Hafızası
 
-Son güncelleme: 2026-11-04
+Son güncelleme: 2026-12-02
 
 Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geçici konuşmalar, reddedilen seçenekler ve doğrulanmamış varsayımlar buraya yazılmaz. Parola, erişim anahtarı ve gereksiz kişisel veri kaydedilmez.
 
@@ -296,6 +296,16 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - Renkler: design.css sonunda token blokları (açık / koyu / sistem). Petrol #134455 birincil, tebeşir #E9E8E3 zemin, kömür #252829 mürekkep, pirinç #8A6428 yalnız grafik vurgu. Hard-coded renkler tokenlara çevrildi.
 - Yazı: Fraunces (pazarlama başlığı, inline), Inter Tight (arayüz). public/fonts içinde latin ve latin-ext woff2 dosyaları.
 - Uygulanmayanlar: kartvizit, e-posta imzası, sözleşme/fatura şablonu, sosyal avatar.
+
+## Platform yönetim paneli (2026-12-02, kullanıcı kararları)
+
+- `/admin` menü grupları: Genel (genel bakış, raporlar, işlem kayıtları), Firmalar (işletmeler, abonelikler, kullanıcılar, kategoriler, rezervasyonlar), Gelir (ödemeler, paketler, komisyonlar, kampanyalar), Platform (modüller, yorumlar, bildirimler, destek), Site (genel ayarlar, tema ve logo, ön sayfa ve menüler, sayfalar).
+- Her yönetim değişikliği `admin_audit` tablosuna yazılır: kim (e-posta), ne zaman, hangi alan neyden neye (önceki/sonraki). Kayıtlar arayüzden düzenlenemez veya silinemez.
+- Firma onayı: yeni firmalar onay bekler (`tenants.approval_status`); onaylı olmayan firma listelenmez, sayfası açılmaz, herkese açık randevu/teklif/yorum uçları 404 verir. Mevcut firmalar geçişte onaylı sayıldı. Genel ayarlardan onay zorunluluğu ve yeni kayıtlar kapatılabilir.
+- Ödemeler elle kaydedilir (online ödeme altyapısı yok). Komisyon abonelik ödemesi üzerinden, paket oranıyla hesaplanır ve ödeme anındaki oran saklanır. Kampanyalar abonelik ödemesinde kullanılan promosyon kodlarıdır.
+- Kategoriler: dört sektörün adı, açıklaması, sırası ve aktifliği yönetimden değişir; yeni sektör eklemek kod geliştirmesi gerektirir.
+- Sayfalar `/sayfa/<adres>` altında yayınlanır; içerik güvenli Markdown alt kümesiyle gösterilir (HTML yorumlanmaz). Logo yalnız PNG/JPEG/WebP (SVG kabul edilmez).
+- Destek: firmalar `/panel/[id]/destek` üzerinden talep açar; duyurular panellerin üstünde bant olarak görünür.
 
 ## Açık kararlar (2026-11-04)
 

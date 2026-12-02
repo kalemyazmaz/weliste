@@ -4,6 +4,7 @@ import { RandevuHeader } from "@/components/randevu-shell";
 import { SiteFooter } from "@/components/site-footer";
 import { getDb } from "@/lib/db";
 import { listAdminPackages } from "@/lib/admin";
+import { publicCampaigns } from "@/lib/admin-billing";
 import { MODULES } from "@/lib/module-catalog";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,8 @@ const TL = (n: number) => new Intl.NumberFormat("tr-TR", { style: "currency", cu
 
 export default async function StudioLanding() {
   const db = getDb();
-  const packages = (await listAdminPackages(db)).filter((p) => p.active);
+  const [allPackages, campaigns] = await Promise.all([listAdminPackages(db), publicCampaigns(db)]);
+  const packages = allPackages.filter((p) => p.active);
   // Önce fotoğrafçıya özel özellikler, sonra genel olanlar.
   const photoMods = MODULES.filter((m) => (m.sectors as string[]).includes("fotografci")).sort((a, b) => a.sectors.length - b.sectors.length);
   const featured = packages.length >= 3 ? 1 : -1;
@@ -148,6 +150,18 @@ export default async function StudioLanding() {
             <div className="container">
               <p className="sl-eyebrow">Paketler</p>
               <h2 className="sl-h2">Stüdyonuza uygun paket</h2>
+              {campaigns.length > 0 && (
+                <div className="sl-promos">
+                  {campaigns.map((c) => (
+                    <div key={c.id} className="sl-promo">
+                      <strong>{c.title}</strong>
+                      <span>{c.discountType === "percent" ? `%${c.discountValue} indirim` : `${TL(c.discountValue)} indirim`}{c.packages.length ? ` · ${c.packages.map((id) => allPackages.find((p) => p.id === id)?.name ?? id).join(", ")}` : ""}{c.endsOn ? ` · son gün ${new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long" }).format(new Date(`${c.endsOn}T12:00:00Z`))}` : ""}</span>
+                      {c.description && <p>{c.description}</p>}
+                      <code>Kod: {c.code}</code>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="sl-plans">
                 {packages.map((p, i) => {
                   const mods = photoMods.filter((m) => p.modules.includes(m.key));

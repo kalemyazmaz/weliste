@@ -14,7 +14,7 @@ export function readToken(req: Request): string | null {
 
 // Authenticates the caller and confirms membership of the requested tenant.
 // Authorization is checked here, before any tenant-scoped query runs.
-export async function requireMember(db: Db, req: Request, tenantId: string): Promise<{ userId: string; role: string }> {
+export async function requireMember(db: Db, req: Request, tenantId: string): Promise<{ userId: string; role: string; email: string }> {
   assertSameOrigin(req);
   const token = readToken(req);
   if (!token) throw new AppError(401, "unauthenticated");
@@ -22,7 +22,7 @@ export async function requireMember(db: Db, req: Request, tenantId: string): Pro
   if (!user) throw new AppError(401, "unauthenticated");
   const role = await membershipRole(db, user.id, tenantId);
   if (!role) throw new AppError(403, "forbidden");
-  return { userId: user.id, role };
+  return { userId: user.id, role, email: user.email };
 }
 
 // Secure bayrağı yalnızca istek gerçekten HTTPS ise eklenir. Aksi halde tarayıcı (özellikle

@@ -45,9 +45,11 @@ export function ThemeEditor({ theme }: { theme: ThemeSettings }) {
         <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
           <label style={label}>Pazarlama başlığı
             <select value={t.displayFont} onChange={(e) => setT({ ...t, displayFont: e.target.value as ThemeSettings["displayFont"] })} style={input}>{DISPLAY_FONTS.map((f) => <option key={f}>{f}</option>)}</select>
+            <span style={{ fontFamily: `"${t.displayFont}", Georgia, serif`, fontSize: "1.4rem", color: "var(--text)" }}>Düğününüz için doğru firma</span>
           </label>
           <label style={label}>Arayüz yazısı
             <select value={t.sansFont} onChange={(e) => setT({ ...t, sansFont: e.target.value as ThemeSettings["sansFont"] })} style={input}>{SANS_FONTS.map((f) => <option key={f}>{f}</option>)}</select>
+            <span style={{ fontFamily: `"${t.sansFont}", system-ui, sans-serif`, fontSize: "1rem", color: "var(--text)" }}>Teklif isteyin, boş tarihe randevu alın. 0123456789 ğüşıöç</span>
           </label>
           <label style={label}>Düğme biçimi
             <select value={t.buttonRadius} onChange={(e) => setT({ ...t, buttonRadius: e.target.value as ThemeSettings["buttonRadius"] })} style={input}>{BUTTON_RADII.map((r) => <option key={r} value={r}>{RADIUS_LABELS[r]}</option>)}</select>

@@ -5,4 +5,5 @@ export interface Tenant {
   city: string;
   plan: "starter" | "pro" | "enterprise";
   sector: string | null;
+  approvalStatus?: string;
 }

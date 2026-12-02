@@ -1,16 +1,18 @@
 import { getDb } from "@/lib/db";
 import { getSiteSettings } from "@/lib/site";
 import { ThemeEditor } from "./ThemeEditor";
+import { BrandEditor } from "./BrandEditor";
 
 export const dynamic = "force-dynamic";
 
+// Tema ve logo: masaüstü ve mobil logo, renk paleti, yazı tipleri, buton biçimi ve açık/koyu mod.
 export default async function SitePage() {
   const s = await getSiteSettings(getDb());
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <h1 style={{ margin: 0 }}>Site ayarları</h1>
-      <p style={{ margin: 0, color: "var(--muted)" }}>Renk paleti, yazı tipleri, buton biçimi ve açık/koyu mod. Değişiklikler tüm siteye ve panele uygulanır.</p>
+    <>
+      <div className="adm-head"><div><h1>Tema ve logo</h1><p>Sitenin masaüstü ve mobil logosu, renk paleti, yazı tipleri, buton biçimi ve açık/koyu mod. Değişiklikler tüm siteye ve panele uygulanır.</p></div></div>
+      <BrandEditor brand={s.brand} />
       <ThemeEditor theme={s.theme} />
-    </div>
+    </>
   );
 }

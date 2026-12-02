@@ -860,3 +860,158 @@ BEGIN
 END $$;
 -- Paketlere albüm modülünü ekle (yoksa).
 UPDATE packages SET modules = modules || '["albums"]'::jsonb WHERE NOT modules ? 'albums';
+
+-- ================= Platform yönetimi (admin) =================
+-- Oturum açılış zamanı (yönetimde "son giriş").
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+-- Yönetici işlem kaydı: kim, ne zaman, neyi değiştirdi (önceki ve sonraki değer). Yalnız eklenir.
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id text PRIMARY KEY,
+  actor_id text,
+  actor_email text NOT NULL DEFAULT '',
+  action text NOT NULL,
+  target_type text NOT NULL,
+  target_id text NOT NULL DEFAULT '',
+  target_label text NOT NULL DEFAULT '',
+  before jsonb,
+  after jsonb,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS admin_audit_time ON admin_audit (created_at DESC);
+CREATE INDEX IF NOT EXISTS admin_audit_target ON admin_audit (target_type, target_id);
+
+-- Firma onayı: mevcut firmalar onaylı sayılır, yeni açılanlar onay bekler.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS approval_status text NOT NULL DEFAULT 'approved';
+ALTER TABLE tenants ALTER COLUMN approval_status SET DEFAULT 'pending';
+ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_approval_check;
+ALTER TABLE tenants ADD CONSTRAINT tenants_approval_check CHECK (approval_status IN ('pending', 'approved', 'rejected', 'suspended'));
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS approval_note text NOT NULL DEFAULT '';
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS approved_at timestamptz;
+-- Abonelik: paket (plan), başlangıç, bitiş ve durum.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan_started_at date;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan_ends_at date;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan_status text NOT NULL DEFAULT 'active';
+ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_plan_status_check;
+ALTER TABLE tenants ADD CONSTRAINT tenants_plan_status_check CHECK (plan_status IN ('trial', 'active', 'past_due', 'cancelled'));
+-- Paket komisyon oranı (abonelik ödemesi üzerinden, yüzde).
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS commission_pct numeric(5,2) NOT NULL DEFAULT 0 CHECK (commission_pct BETWEEN 0 AND 100);
+
+-- Kategoriler (sektör) görünüm ayarları: ad, açıklama, sıra ve aktiflik. Anahtarlar kodda tanımlıdır.
+CREATE TABLE IF NOT EXISTS sector_settings (
+  key text PRIMARY KEY,
+  label text NOT NULL CHECK (char_length(label) BETWEEN 2 AND 60),
+  intro text NOT NULL DEFAULT '' CHECK (char_length(intro) <= 300),
+  listing_noun text NOT NULL DEFAULT '' CHECK (char_length(listing_noun) <= 60),
+  active boolean NOT NULL DEFAULT true,
+  sort integer NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Kampanyalar: abonelik ödemesinde kullanılan promosyon kodları.
+CREATE TABLE IF NOT EXISTS campaigns (
+  id text PRIMARY KEY,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 2 AND 120),
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 500),
+  code text NOT NULL UNIQUE CHECK (code ~ '^[A-Z0-9_-]{3,30}$'),
+  discount_type text NOT NULL CHECK (discount_type IN ('percent', 'amount')),
+  discount_value numeric(12,2) NOT NULL CHECK (discount_value > 0),
+  packages jsonb NOT NULL DEFAULT '[]'::jsonb,
+  starts_on date,
+  ends_on date,
+  usage_limit integer CHECK (usage_limit IS NULL OR usage_limit > 0),
+  active boolean NOT NULL DEFAULT true,
+  show_public boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Platform tahsilatları (elle kayıt): firma, paket, dönem, tutar, indirim, komisyon.
+CREATE TABLE IF NOT EXISTS platform_payments (
+  id text PRIMARY KEY,
+  tenant_id text REFERENCES tenants(id) ON DELETE SET NULL,
+  tenant_name text NOT NULL,
+  package_id text NOT NULL,
+  period_start date NOT NULL,
+  period_end date NOT NULL,
+  list_tl numeric(12,2) NOT NULL CHECK (list_tl >= 0),
+  discount_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (discount_tl >= 0),
+  amount_tl numeric(12,2) NOT NULL CHECK (amount_tl >= 0),
+  campaign_id text REFERENCES campaigns(id) ON DELETE SET NULL,
+  campaign_code text NOT NULL DEFAULT '',
+  commission_pct numeric(5,2) NOT NULL DEFAULT 0,
+  commission_tl numeric(12,2) NOT NULL DEFAULT 0,
+  method text NOT NULL CHECK (method IN ('havale', 'kart', 'nakit', 'diger')),
+  status text NOT NULL DEFAULT 'paid' CHECK (status IN ('paid', 'refunded')),
+  note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 500),
+  paid_on date NOT NULL,
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS platform_payments_paid ON platform_payments (paid_on DESC);
+
+-- Sistem duyuruları: işletme panellerinde bant olarak görünür.
+CREATE TABLE IF NOT EXISTS announcements (
+  id text PRIMARY KEY,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 2 AND 120),
+  body text NOT NULL DEFAULT '' CHECK (char_length(body) <= 1000),
+  level text NOT NULL DEFAULT 'info' CHECK (level IN ('info', 'warning', 'success')),
+  audience text NOT NULL DEFAULT 'all',
+  starts_at timestamptz NOT NULL DEFAULT now(),
+  ends_at timestamptz,
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- İçerik sayfaları (/sayfa/<adres>).
+CREATE TABLE IF NOT EXISTS cms_pages (
+  id text PRIMARY KEY,
+  slug text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(slug) <= 80),
+  title text NOT NULL CHECK (char_length(title) BETWEEN 2 AND 120),
+  body text NOT NULL DEFAULT '' CHECK (char_length(body) <= 50000),
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 300),
+  published boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Destek talepleri: işletme açar, yönetici yanıtlar.
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id text,
+  user_email text NOT NULL DEFAULT '',
+  subject text NOT NULL CHECK (char_length(subject) BETWEEN 3 AND 150),
+  category text NOT NULL DEFAULT 'genel' CHECK (category IN ('genel', 'teknik', 'odeme', 'oneri')),
+  priority text NOT NULL DEFAULT 'normal' CHECK (priority IN ('dusuk', 'normal', 'yuksek')),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'waiting', 'closed')),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS support_messages (
+  id text PRIMARY KEY,
+  ticket_id text NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  from_admin boolean NOT NULL DEFAULT false,
+  author_email text NOT NULL DEFAULT '',
+  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 4000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS support_messages_ticket ON support_messages (ticket_id, created_at);
+
+-- Kiracı verisine yönetici erişimi: app.admin = 'on' olan işlemde (yalnız sunucu kodu ayarlar) tüm kiracılar görülebilir.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['support_tickets', 'support_messages'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = current_setting(''app.tenant_id'', true)) WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true))', t);
+  END LOOP;
+  FOREACH t IN ARRAY ARRAY['support_tickets', 'support_messages', 'appointments', 'reviews', 'tenant_profiles', 'services'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS platform_admin ON %I', t);
+    EXECUTE format('CREATE POLICY platform_admin ON %I USING (current_setting(''app.admin'', true) = ''on'') WITH CHECK (current_setting(''app.admin'', true) = ''on'')', t);
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON admin_audit, sector_settings, campaigns, platform_payments, announcements, cms_pages, support_tickets, support_messages TO organiza_app;
+  END IF;
+END $$;

@@ -1,7 +1,7 @@
 // Site içeriği ve ayarlarının tipleri, varsayılanları ve doğrulama kuralları (veritabanı bağımlılığı yok).
 
-export const DISPLAY_FONTS = ["Fraunces", "Georgia"] as const;
-export const SANS_FONTS = ["Inter Tight", "Inter", "system-ui"] as const;
+export const DISPLAY_FONTS = ["Fraunces", "Georgia", "Playfair Display", "Cormorant Garamond"] as const;
+export const SANS_FONTS = ["Inter Tight", "Inter", "Manrope", "DM Sans", "Outfit", "system-ui"] as const;
 export const BUTTON_RADII = ["square", "soft", "pill"] as const;
 export const MODES = ["system", "light", "dark"] as const;
 export const RADIUS_PX: Record<(typeof BUTTON_RADII)[number], string> = { square: "4px", soft: "12px", pill: "999px" };
@@ -20,10 +20,17 @@ export interface ThemeSettings {
   buttonRadius: (typeof BUTTON_RADII)[number]; defaultMode: (typeof MODES)[number];
 }
 
-export const SETTING_KEYS = ["home", "header", "footer", "theme"] as const;
+// Marka: masaüstü ve mobil logo (veri URL'si, PNG/JPEG/WebP), logo yüksekliği, logonun yanında ad gösterimi.
+export interface BrandSettings { siteName: string; desktopLogo: string; mobileLogo: string; logoHeight: number; showName: boolean }
+// Genel sistem ayarları.
+export interface GeneralSettings { contactEmail: string; contactPhone: string; signupsOpen: boolean; requireApproval: boolean; maintenanceNote: string }
+
+export const SETTING_KEYS = ["home", "header", "footer", "theme", "brand", "general"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
-export const DEFAULTS: { home: HomeContent; header: HeaderContent; footer: FooterContent; theme: ThemeSettings } = {
+export const DEFAULTS: { home: HomeContent; header: HeaderContent; footer: FooterContent; theme: ThemeSettings; brand: BrandSettings; general: GeneralSettings } = {
+  brand: { siteName: "Weliste", desktopLogo: "", mobileLogo: "", logoHeight: 32, showName: true },
+  general: { contactEmail: "", contactPhone: "", signupsOpen: true, requireApproval: true, maintenanceNote: "" },
   home: {
     heroTitle: "Düğün için doğru firmayı bulun.",
     heroText: "Düğün salonu, fotoğrafçı, organizasyon ve saç-makyaj firmalarını karşılaştırın, teklif isteyin ya da boş tarihe randevu alın.",
@@ -48,6 +55,9 @@ export const DEFAULTS: { home: HomeContent; header: HeaderContent; footer: Foote
 };
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
+// Logo: yalnız raster görüntü (SVG betik taşıyabileceği için kabul edilmez), en fazla ~300 KB.
+const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_LOGO_CHARS = 400_000;
 export type Fields = string[];
 
 function str(v: unknown, max: number, min = 0): string | null {
@@ -98,6 +108,23 @@ export function sanitizeSetting(key: SettingKey, raw: unknown, bad: Fields): unk
   }
   if (key === "footer") {
     return { text: str(o.text ?? "", 200) ?? (bad.push("text"), ""), links: links(o.links ?? [], 8, bad, "links"), credit: str(o.credit ?? "", 300) ?? (bad.push("credit"), "") };
+  }
+  if (key === "brand") {
+    const logo = (name: string) => { const v = o[name] ?? ""; if (v === "") return ""; if (typeof v !== "string" || v.length > MAX_LOGO_CHARS || !LOGO.test(v)) { bad.push(name); return ""; } return v; };
+    const h = Number(o.logoHeight);
+    if (!Number.isInteger(h) || h < 20 || h > 64) bad.push("logoHeight");
+    const showName = bool(o.showName); if (showName === null) bad.push("showName");
+    return { siteName: str(o.siteName, 40, 2) ?? (bad.push("siteName"), "Weliste"), desktopLogo: logo("desktopLogo"), mobileLogo: logo("mobileLogo"), logoHeight: Number.isInteger(h) ? h : 32, showName: showName ?? true };
+  }
+  if (key === "general") {
+    const email = str(o.contactEmail ?? "", 120);
+    if (email === null || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) bad.push("contactEmail");
+    const phone = str(o.contactPhone ?? "", 30);
+    if (phone === null) bad.push("contactPhone");
+    const signupsOpen = bool(o.signupsOpen); if (signupsOpen === null) bad.push("signupsOpen");
+    const requireApproval = bool(o.requireApproval); if (requireApproval === null) bad.push("requireApproval");
+    const note = str(o.maintenanceNote ?? "", 300); if (note === null) bad.push("maintenanceNote");
+    return { contactEmail: email ?? "", contactPhone: phone ?? "", signupsOpen: signupsOpen ?? true, requireApproval: requireApproval ?? true, maintenanceNote: note ?? "" };
   }
   // theme
   const pal = (name: string): ModePalette => {

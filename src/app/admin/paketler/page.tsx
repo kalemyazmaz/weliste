@@ -7,10 +7,9 @@ export const dynamic = "force-dynamic";
 export default async function PackagesPage() {
   const items = await listAdminPackages(getDb());
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <h1 style={{ margin: 0 }}>Paketler</h1>
-      <p style={{ margin: 0, color: "var(--muted)" }}>Her paketin adı, fiyatı ve dahil olduğu modüller. Bir modül pakette yoksa o paketteki işletmelerde görünmez.</p>
+    <>
+      <div className="adm-head"><div><h1>Paketler</h1><p>Her paketin adı, fiyatı ve dahil olduğu modüller. Bir modül pakette yoksa o paketteki işletmelerde görünmez. Komisyon oranları Komisyonlar sayfasındadır.</p></div></div>
       <PackageCards items={items} />
-    </div>
+    </>
   );
 }

@@ -14,6 +14,7 @@ function formData(e: React.FormEvent<HTMLFormElement>) {
 
 const ERRORS: Record<string, string> = {
   email_taken: "Bu e-posta ile zaten bir hesap var.",
+  signups_closed: "Yeni işletme kayıtları şu an kapalı. Lütfen daha sonra tekrar deneyin.",
   validation: "Bilgileri kontrol edin; eksik ya da hatalı alan var.",
   too_many_attempts: "Çok fazla deneme yapıldı. Lütfen bir süre sonra tekrar deneyin.",
   invalid_token: "Bağlantı geçersiz ya da süresi dolmuş. Yeni bir bağlantı isteyin.",
@@ -26,7 +27,7 @@ async function errorText(res: Response) {
   return body.fields?.length ? `${base} (${body.fields.join(", ")})` : base;
 }
 
-export function SignupForm() {
+export function SignupForm({ sectors }: { sectors: Array<{ key: string; label: string }> }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -47,11 +48,8 @@ export function SignupForm() {
       <Field label="İşletme adı"><input className="input" name="tenantName" required minLength={2} /></Field>
       <Field label="Şehir"><input className="input" name="city" required minLength={2} /></Field>
       <Field label="Sektör">
-        <select className="select" name="sector" required defaultValue="dugun-salonu">
-          <option value="dugun-salonu">Düğün salonu</option>
-          <option value="fotografci">Fotoğrafçı</option>
-          <option value="organizasyon">Organizasyon</option>
-          <option value="sac-makyaj">Saç ve makyaj</option>
+        <select className="select" name="sector" required defaultValue={sectors[0]?.key}>
+          {sectors.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
         </select>
       </Field>
       <Field label="E-posta"><input className="input" name="email" type="email" required autoComplete="email" /></Field>

@@ -11,10 +11,11 @@ import { BrandMark } from "@/components/brand-mark";
 import { LogoutButton } from "@/components/logout-button";
 import { PanelIcon } from "@/components/panel-icons";
 import { PanelNav, type NavGroup, type NavItem } from "@/components/panel-nav";
+import { activeAnnouncements } from "@/lib/admin-content";
 
 const APP_VERSION = "1.0";
 
-type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar" | "albumler";
+type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar" | "albumler" | "destek";
 
 // İşletme paneli çerçevesi: masaüstünde sol menü, mobilde üst çubuk ve alt gezinme.
 export async function PanelShell({ tenantId, tenantName, sectorLabel, current, publicHref, role, modules, title, hideTitle, children }: {
@@ -78,7 +79,14 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
     }
   }
   if (sectorItems.length) groups.push({ title: "Sektör araçları", items: sectorItems });
-  if (publicHref) groups.push({ title: "Diğer", items: [{ key: "public", label: "Müşteri sayfası", href: publicHref, icon: "link", external: true }] });
+  groups.push({ title: "Diğer", items: [
+    ...(publicHref ? [{ key: "public", label: "Müşteri sayfası", href: publicHref, icon: "link", external: true }] : []),
+    { key: "destek", label: "Destek", href: `/panel/${tenantId}/destek`, icon: "users" },
+  ] });
+  // Yönetici duyuruları ve firma onay durumu (onay bekleyen / askıya alınan firma sitede listelenmez).
+  const anns = await activeAnnouncements(getDb(), tenant?.sector ?? null);
+  const approval = tenant?.approvalStatus ?? "approved";
+  const approvalNote = approval !== "approved" ? (await getDb().transaction((tx) => tx.query<{ n: string }>("SELECT approval_note AS n FROM tenants WHERE id = $1", [tenantId]))).rows[0]?.n ?? "" : "";
   const quick = [groups[0].items[0], ...(["randevular", "musteriler", "kasa"] as Key[])
     .map((k) => groups[2].items.find((i) => i.key === k))
     .filter(Boolean) as NavItem[]];
@@ -130,6 +138,13 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
           </div>
         </header>
         <main id="icerik" className="pn-main">
+          {(approval !== "approved" || anns.length > 0) && (
+            <div className="ann-wrap">
+              {approval === "pending" && <div className="ann ann--warning" role="status"><strong>İşletmeniz onay bekliyor</strong><p>Panelinizi kullanabilirsiniz; Weliste ekibi firmanızı onayladıktan sonra profiliniz sitede listelenir ve müşteriler randevu alabilir.</p></div>}
+              {(approval === "suspended" || approval === "rejected") && <div className="ann ann--warning" role="alert"><strong>{approval === "suspended" ? "İşletmeniz askıya alındı" : "İşletme başvurunuz onaylanmadı"}</strong><p>{approvalNote || "Profiliniz sitede listelenmiyor."} Ayrıntı için Destek sayfasından bize yazın.</p></div>}
+              {anns.map((a) => <div key={a.id} className={`ann ann--${a.level}`}><strong>{a.title}</strong>{a.body && <p>{a.body}</p>}</div>)}
+            </div>
+          )}
           {!hideTitle && <h1 style={{ margin: 0 }}>{title}</h1>}
           {children}
         </main>

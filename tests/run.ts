@@ -41,7 +41,7 @@ async function createTestDb(): Promise<{ db: Db; pg: PGlite }> {
 
 async function seedTenant(db: Db, id: string, name: string) {
   await db.transaction((tx) =>
-    tx.query("INSERT INTO tenants (id, name, city, plan) VALUES ($1, $2, 'Test', 'pro')", [id, name]),
+    tx.query("INSERT INTO tenants (id, name, city, plan, approval_status) VALUES ($1, $2, 'Test', 'pro', 'approved')", [id, name]),
   );
 }
 
@@ -1885,6 +1885,146 @@ test("albums: collage geometry, crop DPI, settings cleanup, customer link and de
   assert.deepEqual(album.spreads[0].photos, [null, a2]);
   assert.equal(album.spreads[0].crops?.[0] ?? null, null);
   await al.deleteAlbum(db, "ak-1", id, "x");
+});
+
+test("platform admin: approval gates listing, subscription and payment changes are audited, campaigns and commissions", async () => {
+  const ap = await import("../src/lib/admin-platform");
+  const bl = await import("../src/lib/admin-billing");
+  const { listAdminAudit } = await import("../src/lib/admin-audit");
+  const { listSectorListings, getBookingPage } = await import("../src/lib/booking-public");
+  const { saveAdminPackage } = await import("../src/lib/admin");
+  const actor = { id: "adm-1", email: "yonetici@weliste.test" };
+  await seedBookable("pa-1", 1, true);
+  await setSector("pa-1", "fotografci");
+  const { syncBookingListing } = await import("../src/lib/booking-listing");
+  await syncBookingListing(db, "pa-1", "fotografci", "Randevu pa-1", "Test", "Açıklama", true);
+  assert.ok((await listSectorListings(db, "fotografci")).some((l) => l.tenantId === "pa-1"));
+  // Askıya alma gerekçe ister; askıdaki firma listelenmez ve sayfası açılmaz
+  await expectAppError(ap.setTenantApproval(db, actor, "pa-1", { status: "suspended" }), 422, "validation");
+  await ap.setTenantApproval(db, actor, "pa-1", { status: "suspended", note: "Belgeler eksik" });
+  assert.ok(!(await listSectorListings(db, "fotografci")).some((l) => l.tenantId === "pa-1"));
+  assert.equal(await getBookingPage(db, "pa-1"), null);
+  assert.equal(await ap.isTenantApproved(db, "pa-1"), false);
+  await ap.setTenantApproval(db, actor, "pa-1", { status: "approved" });
+  assert.ok((await listSectorListings(db, "fotografci")).some((l) => l.tenantId === "pa-1"));
+  // Üyelik değişikliği: kim, ne zaman, ne değişti
+  await expectAppError(ap.updateSubscription(db, actor, "pa-1", { planStartedAt: "2027-02-01", planEndsAt: "2027-01-01" }), 422, "validation");
+  await expectAppError(ap.updateSubscription(db, actor, "pa-1", { plan: "yok" }), 422, "validation");
+  await ap.updateSubscription(db, actor, "pa-1", { plan: "enterprise", planStatus: "active", planStartedAt: "2027-01-01", planEndsAt: "2027-01-31" });
+  const log = await listAdminAudit(db, { targetType: "tenant", targetId: "pa-1" });
+  const sub = log.find((x) => x.action === "subscription.update")!;
+  assert.equal(sub.actorEmail, "yonetici@weliste.test");
+  assert.equal((sub.after as Record<string, unknown>).plan, "enterprise");
+  assert.equal((sub.before as Record<string, unknown>).plan, "pro");
+  assert.ok(log.some((x) => x.action === "tenant.suspended" && (x.after as Record<string, unknown>).note === "Belgeler eksik"));
+  // Kampanya + ödeme: indirim, komisyon, üyelik uzatma, kullanım sınırı, iade
+  await saveAdminPackage(db, "enterprise", { name: "Kurumsal", priceTl: 1000, modules: ["stats"], commissionPct: 10 }, actor);
+  await expectAppError(bl.saveCampaign(db, actor, null, { title: "X", code: "a", discountType: "percent", discountValue: 150 }), 422, "validation");
+  const cid = await bl.saveCampaign(db, actor, null, { title: "Açılış", code: "acilis25", discountType: "percent", discountValue: 25, packages: ["enterprise"], usageLimit: 1 });
+  await expectAppError(bl.saveCampaign(db, actor, null, { title: "Kopya", code: "ACILIS25", discountType: "amount", discountValue: 5 }), 409, "duplicate_code");
+  assert.deepEqual(bl.priceWithCampaign(1000, { discountType: "amount", discountValue: 1500 }), { discountTl: 1000, amountTl: 0 });
+  const pid = await bl.createPayment(db, actor, { tenantId: "pa-1", packageId: "enterprise", periodStart: "2027-02-01", periodEnd: "2027-02-28", campaignCode: "ACILIS25", method: "havale", paidOn: "2027-02-01", extendSubscription: true });
+  let pays = await bl.listPayments(db, { tenantId: "pa-1" });
+  assert.deepEqual([pays[0].listTl, pays[0].discountTl, pays[0].amountTl, pays[0].commissionTl], [1000, 250, 750, 75]);
+  const t = (await ap.listAdminTenants(db)).find((x) => x.id === "pa-1")!;
+  assert.equal(t.planEndsAt, "2027-02-28", "üyelik dönem sonuna uzadı");
+  await expectAppError(bl.createPayment(db, actor, { tenantId: "pa-1", packageId: "enterprise", periodStart: "2027-03-01", periodEnd: "2027-03-31", campaignCode: "ACILIS25", method: "havale", paidOn: "2027-03-01" }), 422, "validation");
+  await expectAppError(bl.createPayment(db, actor, { tenantId: "pa-1", packageId: "starter", periodStart: "2027-03-01", periodEnd: "2027-03-31", campaignCode: "ACILIS25", method: "havale" }), 422, "validation");
+  let rep = await bl.commissionReport(db, 2027);
+  assert.equal(rep.totals.commissionTl, 75);
+  assert.equal(rep.months[1].amountTl, 750);
+  await bl.setPaymentStatus(db, actor, pid, { status: "refunded" });
+  rep = await bl.commissionReport(db, 2027);
+  assert.equal(rep.totals.commissionTl, 0, "iade komisyondan düşer");
+  await bl.setCommissionRate(db, actor, "enterprise", { pct: 12.5 });
+  await expectAppError(bl.setCommissionRate(db, actor, "enterprise", { pct: 101 }), 422, "validation");
+  await bl.deletePayment(db, actor, pid);
+  pays = await bl.listPayments(db, { tenantId: "pa-1" });
+  assert.equal(pays.length, 0);
+  await bl.deleteCampaign(db, actor, cid);
+  const all = await listAdminAudit(db, { limit: 500 });
+  for (const a of ["payment.create", "payment.refund", "payment.delete", "campaign.create", "campaign.delete", "commission.update", "package.update"]) assert.ok(all.some((x) => x.action === a), a);
+  const r = await ap.platformReport(db, 3);
+  assert.equal(r.months.length, 3);
+  assert.ok(r.totals.tenants >= 1);
+});
+
+test("platform admin: categories, announcements, pages, reviews and support tickets", async () => {
+  const ap = await import("../src/lib/admin-platform");
+  const ct = await import("../src/lib/admin-content");
+  const sp = await import("../src/lib/support");
+  const bp = await import("../src/lib/business-profile");
+  const actor = { id: "adm-1", email: "yonetici@weliste.test" };
+  // Kategori: ad değişir, pasif kategori sitede görünmez
+  await expectAppError(ap.saveSectorSetting(db, actor, "yok", {}), 404, "not_found");
+  await ap.saveSectorSetting(db, actor, "organizasyon", { label: "Organizasyon firmaları", intro: "Etkinlik", listingNoun: "Organizatörler", active: false, sort: 9 });
+  const pub = await ap.publicSectors(db);
+  assert.ok(!pub.some((x) => x.key === "organizasyon"));
+  assert.equal((await ap.listSectorSettings(db)).find((x) => x.key === "organizasyon")!.label, "Organizasyon firmaları");
+  await ap.saveSectorSetting(db, actor, "organizasyon", { label: "Organizasyon", intro: "", listingNoun: "Organizasyon firmaları", active: true, sort: 2 });
+  // Duyurular: hedef sektör ve zaman
+  await expectAppError(ct.saveAnnouncement(db, actor, null, { title: "x" }), 422, "validation");
+  await ct.saveAnnouncement(db, actor, null, { title: "Bakım", body: "Gece bakım", level: "warning", audience: "all" });
+  await ct.saveAnnouncement(db, actor, null, { title: "Fotoğrafçılara", audience: "fotografci" });
+  await ct.saveAnnouncement(db, actor, null, { title: "Gelecek", audience: "all", startsAt: new Date(Date.now() + 86400000).toISOString() });
+  assert.deepEqual((await ct.activeAnnouncements(db, "fotografci")).map((a) => a.title).sort(), ["Bakım", "Fotoğrafçılara"]);
+  assert.deepEqual((await ct.activeAnnouncements(db, "sac-makyaj")).map((a) => a.title), ["Bakım"]);
+  // Sayfalar: adres doğrulama, tekrar, yalnız yayındakiler açılır
+  await expectAppError(ct.savePage(db, actor, null, { slug: "Hakkımızda!", title: "Hakkımızda" }), 422, "validation");
+  const pg = await ct.savePage(db, actor, null, { slug: "hakkimizda", title: "Hakkımızda", body: "## Biz\n\nMerhaba", published: false });
+  await expectAppError(ct.savePage(db, actor, null, { slug: "hakkimizda", title: "Kopya" }), 409, "duplicate_slug");
+  assert.equal(await ct.getPublishedPage(db, "hakkimizda"), null);
+  await ct.savePage(db, actor, pg, { slug: "hakkimizda", title: "Hakkımızda", body: "## Biz", published: true });
+  assert.equal((await ct.getPublishedPage(db, "hakkimizda"))!.title, "Hakkımızda");
+  await ct.deletePage(db, actor, pg);
+  assert.equal(await ct.getPublishedPage(db, "hakkimizda"), null);
+  // Yorum denetimi: yönetici tüm firmaların yorumlarını görür ve yayınlar
+  await seedBookable("pc-1", 0, true);
+  await setSector("pc-1", "sac-makyaj");
+  await bp.addPublicReview(db, "pc-1", { name: "Ece", rating: 5, body: "Harika" });
+  const rv = (await ap.listAllReviews(db, "pending")).find((x) => x.tenantId === "pc-1")!;
+  assert.equal(rv.body, "Harika");
+  await ap.moderateReview(db, actor, rv.id, { status: "shown" });
+  assert.equal((await ap.listAllReviews(db, "shown")).some((x) => x.id === rv.id), true);
+  await ap.deleteReview(db, actor, rv.id);
+  // Destek: firma açar, başka firma göremez, yönetici yanıtlar
+  await seedBookable("pc-2", 0, true);
+  const tid = await sp.createTicket(db, "pc-1", { id: "u-1", email: "sahip@pc1.test" }, { subject: "Fatura sorusu", category: "odeme", body: "Faturamı nereden alırım?" });
+  await expectAppError(sp.createTicket(db, "pc-1", { id: "u-1", email: "x" }, { subject: "a", body: "b" }), 422, "validation");
+  assert.equal((await sp.listTenantTickets(db, "pc-2")).length, 0);
+  await expectAppError(sp.getTenantTicket(db, "pc-2", tid), 404, "not_found");
+  assert.ok((await sp.listAllTickets(db, "open")).some((x) => x.id === tid && x.tenantName === "Randevu pc-1"));
+  await sp.adminTicketAction(db, actor, tid, { body: "Panel > Ayarlar bölümünden." });
+  let tk = await sp.getTenantTicket(db, "pc-1", tid);
+  assert.equal(tk.ticket.status, "answered");
+  assert.deepEqual(tk.messages.map((m) => m.fromAdmin), [false, true]);
+  await sp.tenantReply(db, "pc-1", { email: "sahip@pc1.test" }, tid, { body: "Teşekkürler" });
+  assert.equal((await sp.getTenantTicket(db, "pc-1", tid)).ticket.status, "open");
+  await sp.tenantReply(db, "pc-1", { email: "sahip@pc1.test" }, tid, { close: true });
+  tk = await sp.getTenantTicket(db, "pc-1", tid);
+  assert.equal(tk.ticket.status, "closed");
+});
+
+test("signup: closed signups are refused; new firms wait for approval; inactive categories cannot be chosen", async () => {
+  const { signup } = await import("../src/lib/auth");
+  const { saveSiteSetting } = await import("../src/lib/site");
+  const ap = await import("../src/lib/admin-platform");
+  const r = await signup(db, { email: "onay@ornek.com", password: "cok-guclu-sifre", tenantName: "Onay Salon", city: "Bursa", sector: "dugun-salonu" }, "ip-onay-1");
+  const t = (await ap.listAdminTenants(db)).find((x) => x.id === r.tenantId)!;
+  assert.equal(t.approvalStatus, "pending");
+  assert.equal(t.planStatus, "trial");
+  await ap.saveSectorSetting(db, undefined, "dugun-salonu", { label: "Düğün salonu", intro: "", listingNoun: "Düğün salonları", active: false, sort: 0 });
+  await expectAppError(signup(db, { email: "pasif@ornek.com", password: "cok-guclu-sifre", tenantName: "Pasif", city: "Bursa", sector: "dugun-salonu" }, "ip-onay-2"), 422, "validation");
+  await ap.saveSectorSetting(db, undefined, "dugun-salonu", { label: "Düğün salonu", intro: "", listingNoun: "Düğün salonları", active: true, sort: 0 });
+  await saveSiteSetting(db, "general", { contactEmail: "", contactPhone: "", signupsOpen: false, requireApproval: true, maintenanceNote: "" });
+  await expectAppError(signup(db, { email: "kapali@ornek.com", password: "cok-guclu-sifre", tenantName: "Kapalı", city: "Bursa", sector: "fotografci" }, "ip-onay-3"), 403, "signups_closed");
+  await saveSiteSetting(db, "general", { contactEmail: "destek@weliste.test", contactPhone: "", signupsOpen: true, requireApproval: false, maintenanceNote: "" });
+  const r2 = await signup(db, { email: "direkt@ornek.com", password: "cok-guclu-sifre", tenantName: "Direkt", city: "Bursa", sector: "fotografci" }, "ip-onay-4");
+  assert.equal((await ap.listAdminTenants(db)).find((x) => x.id === r2.tenantId)!.approvalStatus, "approved");
+  // Logo: yalnız raster veri URL'si
+  await expectAppError(saveSiteSetting(db, "brand", { siteName: "W", desktopLogo: "data:image/svg+xml;base64,PHN2Zz4=", mobileLogo: "", logoHeight: 32, showName: true }), 422, "validation");
+  await saveSiteSetting(db, "brand", { siteName: "Weliste", desktopLogo: "data:image/png;base64,iVBORw0KGgo=", mobileLogo: "", logoHeight: 40, showName: false });
+  await saveSiteSetting(db, "general", { contactEmail: "", contactPhone: "", signupsOpen: true, requireApproval: true, maintenanceNote: "" });
 });
 
 test("tiff: uncompressed RGB with DPI tags; RGBA bands are written row by row", async () => {

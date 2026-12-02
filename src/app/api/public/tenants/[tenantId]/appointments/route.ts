@@ -1,3 +1,5 @@
+import { isTenantApproved } from "@/lib/admin-platform";
+import { AppError } from "@/lib/errors";
 import { getDb } from "@/lib/db";
 import { readJson, route } from "@/lib/http";
 import { assertNotLocked, assertSameOrigin, clientIp, ipKeys, recordFailure } from "@/lib/security";
@@ -11,6 +13,7 @@ export async function POST(req: Request, ctx: Ctx) {
   return route(async () => {
     assertSameOrigin(req);
     const { tenantId } = await ctx.params;
+    if (!(await isTenantApproved(getDb(), tenantId))) throw new AppError(404, "not_found");
     const db = getDb();
     const keys = ipKeys("appt-ip", clientIp(req));
     await assertNotLocked(db, keys);

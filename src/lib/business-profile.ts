@@ -159,7 +159,7 @@ export interface PublicBusinessPage {
 
 export async function getPublicBusinessPage(db: Db, tenantId: string): Promise<PublicBusinessPage | null> {
   const tenant = await getTenant(db, tenantId);
-  if (!tenant || !tenant.sector) return null;
+  if (!tenant || !tenant.sector || tenant.approvalStatus !== "approved") return null;
   const sectorKey: string = tenant.sector;
   return withTenant(db, tenantId, async (tx) => {
     const p = await tx.query<Record<string, unknown>>("SELECT published, description, phone, address, logo, cover, opens_min, closes_min, day_hours, show_services, show_prices, logo_fit, cover_fit, amenities FROM tenant_profiles");

@@ -7,10 +7,9 @@ export const dynamic = "force-dynamic";
 export default async function ContentPage() {
   const s = await getSiteSettings(getDb());
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <h1 style={{ margin: 0 }}>Ön sayfa, header ve footer</h1>
-      <p style={{ margin: 0, color: "var(--muted)" }}>Ana sayfanın metinleri, üst menü ve alt bilgi burada düzenlenir. Her bölüm ayrı kaydedilir.</p>
+    <>
+      <div className="adm-head"><div><h1>Ön sayfa ve menüler</h1><p>Ana sayfanın metinleri, üst menü ve alt bilgi burada düzenlenir. Her bölüm ayrı kaydedilir. İçerik sayfalarına (Sayfalar) bağlantıyı /sayfa/adres biçiminde ekleyebilirsiniz.</p></div></div>
       <ContentEditor home={s.home} header={s.header} footer={s.footer} />
-    </div>
+    </>
   );
 }

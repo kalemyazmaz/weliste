@@ -6,8 +6,8 @@ import { currentUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { SESSION_COOKIE } from "@/lib/http";
 import { userTenants } from "@/lib/service";
-import { SECTOR_KEYS, SECTORS } from "@/lib/sectors";
 import { getSiteSettings } from "@/lib/site";
+import { publicSectors } from "@/lib/admin-platform";
 
 // Üst menü: sektör bağlantıları, yönetici ayarındaki ek bağlantılar ve vurgu düğmesi; sağda hesap alanı.
 export async function RandevuHeader() {
@@ -15,18 +15,29 @@ export async function RandevuHeader() {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const user = token ? await currentUser(db, token) : null;
   const tenants = user ? await userTenants(db, user.id) : [];
-  const site = await getSiteSettings(db);
+  const [site, sectors] = await Promise.all([getSiteSettings(db), publicSectors(db)]);
   const h = site.header;
+  const b = site.brand;
   const links: AccountLink[] = tenants.map((t) => ({ label: tenants.length > 1 ? `Panel: ${t.name}` : "Panelime git", href: `/panel/${t.id}` }));
   if (user?.isAdmin) links.push({ label: "Yönetim paneli", href: "/admin" });
 
   return (
+    <>
+    {site.general.maintenanceNote && <p className="site-notice" role="note">{site.general.maintenanceNote}</p>}
     <header className="site-header">
       <div className="container site-header__inner">
-        <Link className="brand" href="/randevu" style={{ flexShrink: 0 }}><BrandMark />Weliste</Link>
+        <Link className="brand" href="/randevu" style={{ flexShrink: 0 }} aria-label={b.siteName}>
+          {b.desktopLogo || b.mobileLogo ? (
+            <>
+              {b.desktopLogo && <img src={b.desktopLogo} alt="" className={`brand-logo brand-logo--d${b.mobileLogo ? " has-m" : ""}`} style={{ height: b.logoHeight }} />}
+              {b.mobileLogo && <img src={b.mobileLogo} alt="" className="brand-logo brand-logo--m" style={{ height: Math.min(b.logoHeight, 40), ...(b.desktopLogo ? {} : { display: "block" }) }} />}
+            </>
+          ) : <BrandMark />}
+          {(b.showName || !(b.desktopLogo || b.mobileLogo)) && <span>{b.siteName}</span>}
+        </Link>
         <nav aria-label="Sektörler" className="site-header__actions site-header__sectors" style={{ flexWrap: "wrap", maxWidth: "100%", minWidth: 0 }}>
-          {h.showSectorLinks && SECTOR_KEYS.map((k) => (
-            <Link key={k} href={`/randevu/${k}`} className="btn btn--ghost btn--sm">{SECTORS[k].label}</Link>
+          {h.showSectorLinks && sectors.map((sc) => (
+            <Link key={sc.key} href={`/randevu/${sc.key}`} className="btn btn--ghost btn--sm">{sc.label}</Link>
           ))}
           {h.links.map((l) => (
             <Link key={l.href + l.label} href={l.href} className="btn btn--ghost btn--sm">{l.label}</Link>
@@ -43,5 +54,6 @@ export async function RandevuHeader() {
         )}
       </div>
     </header>
+    </>
   );
 }

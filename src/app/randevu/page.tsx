@@ -5,10 +5,11 @@ import { listHomeListings, toSectorCards } from "@/lib/booking-public";
 import { FirmCard } from "@/components/firm-card";
 import { LIGHT_PAGE } from "@/components/light-page";
 import { SECTOR_PHOTO } from "@/lib/sector-photos";
-import { SECTOR_KEYS, SECTORS, type SectorKey } from "@/lib/sectors";
+import { type SectorKey } from "@/lib/sectors";
 import { SearchBar } from "./SearchBar";
 import { SiteFooter } from "@/components/site-footer";
 import { getSiteSettings } from "@/lib/site";
+import { publicSectors } from "@/lib/admin-platform";
 
 export const dynamic = "force-dynamic";
 
@@ -39,8 +40,9 @@ const MOTION_CSS = `
 
 export default async function RandevuIndex() {
   const db = getDb();
-  const site = await getSiteSettings(db);
+  const [site, sectors] = await Promise.all([getSiteSettings(db), publicSectors(db)]);
   const H = site.home;
+  const SEC = Object.fromEntries(sectors.map((x) => [x.key, x])) as Record<SectorKey, (typeof sectors)[number]>;
   const { newest: newestRaw, featured: featuredRaw } = await listHomeListings(db);
   const [newest, featured] = await Promise.all([toSectorCards(db, newestRaw), toSectorCards(db, featuredRaw)]);
   return (
@@ -65,7 +67,7 @@ export default async function RandevuIndex() {
         <section className="container" style={{ paddingTop: 96, paddingBottom: 72, display: "grid", gap: 32 }}>
           <h2 className="fb-view" style={heading}>{H.sectorsTitle}</h2>
           <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-            {SECTOR_KEYS.map((k) => {
+            {sectors.map(({ key: k }) => {
               const photo = SECTOR_PHOTO[k];
               return (
                 <Link key={k} href={`/randevu/${k}`} className="fb-view fb-lift fb-press" style={{ display: "grid", borderRadius: 20, overflow: "hidden", background: "var(--surface)", color: INK, textDecoration: "none" }}>
@@ -73,12 +75,12 @@ export default async function RandevuIndex() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={photo.src} alt={photo.alt} style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", display: "block" }} />
                   ) : (
-                    <span aria-hidden="true" style={{ display: "grid", alignContent: "end", width: "100%", aspectRatio: "4 / 3", background: NAVY, color: "#fff", padding: 22, boxSizing: "border-box", fontSize: "clamp(2rem, 3vw, 2.6rem)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1 }}>{SECTORS[k].label}</span>
+                    <span aria-hidden="true" style={{ display: "grid", alignContent: "end", width: "100%", aspectRatio: "4 / 3", background: NAVY, color: "#fff", padding: 22, boxSizing: "border-box", fontSize: "clamp(2rem, 3vw, 2.6rem)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1 }}>{SEC[k].label}</span>
                   )}
                   <span style={{ display: "grid", gap: 10, padding: 22 }}>
-                    <strong style={{ fontSize: "1.35rem", letterSpacing: "-0.02em" }}>{SECTORS[k].label}</strong>
-                    <span style={{ fontSize: ".98rem", lineHeight: 1.5, color: MUTED, maxWidth: "60ch" }}>{SECTORS[k].intro}</span>
-                    <span style={{ fontWeight: 700, color: "var(--accent)" }}>{SECTORS[k].listingNoun} →</span>
+                    <strong style={{ fontSize: "1.35rem", letterSpacing: "-0.02em" }}>{SEC[k].label}</strong>
+                    <span style={{ fontSize: ".98rem", lineHeight: 1.5, color: MUTED, maxWidth: "60ch" }}>{SEC[k].intro}</span>
+                    <span style={{ fontWeight: 700, color: "var(--accent)" }}>{SEC[k].listingNoun} →</span>
                   </span>
                 </Link>
               );

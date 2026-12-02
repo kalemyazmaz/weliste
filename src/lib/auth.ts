@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { getSiteSettings } from "./site";
 import { promisify } from "node:util";
 import { Db } from "./db";
 import { AppError } from "./errors";
@@ -110,6 +111,12 @@ export async function signup(
   if (sector === null) bad.push("sector");
   if (bad.length) throw new AppError(422, "validation", bad);
 
+  // Yönetici ayarı: yeni kayıtlar kapalıysa reddedilir; onay gerekiyorsa firma "onay bekliyor" başlar.
+  const general = (await getSiteSettings(db)).general;
+  if (!general.signupsOpen) throw new AppError(403, "signups_closed");
+  const sectorRow = await db.transaction((tx) => tx.query<{ active: boolean }>("SELECT active FROM sector_settings WHERE key = $1", [sector]));
+  if (sectorRow.rows[0] && !sectorRow.rows[0].active) throw new AppError(422, "validation", ["sector"]);
+  const approval = general.requireApproval ? "pending" : "approved";
   const userId = randomUUID();
   const tenantId = `t-${randomUUID().slice(0, 8)}`;
   const hash = await hashPassword(password);
@@ -117,8 +124,8 @@ export async function signup(
     await db.transaction(async (tx) => {
       await tx.query("INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)", [userId, email, hash]);
       await tx.query(
-        "INSERT INTO tenants (id, name, city, plan, sector) VALUES ($1, $2, $3, 'starter', $4)",
-        [tenantId, tenantName, city, sector],
+        "INSERT INTO tenants (id, name, city, plan, sector, approval_status, approved_at, plan_status, plan_started_at) VALUES ($1, $2, $3, 'starter', $4, $5, CASE WHEN $5 = 'approved' THEN now() END, 'trial', current_date)",
+        [tenantId, tenantName, city, sector, approval],
       );
       await tx.query("INSERT INTO memberships (tenant_id, user_id, role) VALUES ($1, $2, 'owner')", [tenantId, userId]);
     });

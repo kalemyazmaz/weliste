@@ -9,9 +9,9 @@ export async function PUT(req: Request, ctx: Ctx) {
   return route(async () => {
     assertSameOrigin(req);
     const db = getDb();
-    await requireAdmin(db, readToken(req));
+    const admin = await requireAdmin(db, readToken(req));
     const { key } = await ctx.params;
-    await setAdminModule(db, key, await readJson(req));
+    await setAdminModule(db, key, await readJson(req), admin);
     return Response.json({ ok: true });
   });
 }

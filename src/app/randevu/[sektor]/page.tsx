@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { RandevuHeader } from "@/components/randevu-shell";
 import { getDb } from "@/lib/db";
 import { listSectorCards } from "@/lib/booking-public";
-import { isSectorKey, SECTORS } from "@/lib/sectors";
+import { isSectorKey } from "@/lib/sectors";
+import { publicSectors } from "@/lib/admin-platform";
 import { FirmCard } from "@/components/firm-card";
 import { SECTOR_PHOTO } from "@/lib/sector-photos";
 import { LIGHT_PAGE } from "@/components/light-page";
@@ -21,8 +22,11 @@ const tl = (n: number) => new Intl.NumberFormat("tr-TR", { style: "currency", cu
 export default async function SectorPage({ params }: { params: Promise<{ sektor: string }> }) {
   const { sektor } = await params;
   if (!isSectorKey(sektor)) notFound();
-  const sector = SECTORS[sektor];
-  const cards = await listSectorCards(getDb(), sektor);
+  const db = getDb();
+  // Yönetici kategoriyi pasif yaptıysa sayfa açılmaz; ad ve açıklama yönetim ayarından gelir.
+  const sector = (await publicSectors(db)).find((x) => x.key === sektor);
+  if (!sector) notFound();
+  const cards = await listSectorCards(db, sektor);
   const photo = SECTOR_PHOTO[sektor];
   return (
     <>

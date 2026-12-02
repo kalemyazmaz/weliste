@@ -14,7 +14,7 @@ export interface SectorListing {
 export async function listSectorListings(db: Db, sector: SectorKey): Promise<SectorListing[]> {
   const res = await db.transaction((tx) =>
     tx.query<Record<string, unknown>>(
-      "SELECT tenant_id, name, city, description FROM booking_listings WHERE sector = $1 AND published ORDER BY name",
+      "SELECT b.tenant_id, b.name, b.city, b.description FROM booking_listings b JOIN tenants t ON t.id = b.tenant_id WHERE b.sector = $1 AND b.published AND t.approval_status = 'approved' ORDER BY b.name",
       [sector],
     ),
   );
@@ -32,7 +32,7 @@ export interface HomeListing { tenantId: string; name: string; city: string; sec
 export async function listHomeListings(db: Db): Promise<{ newest: HomeListing[]; featured: HomeListing[] }> {
   const res = await db.transaction((tx) =>
     tx.query<Record<string, unknown>>(
-      "SELECT tenant_id, name, city, sector, description, featured FROM booking_listings WHERE published ORDER BY updated_at DESC LIMIT 60",
+      "SELECT b.tenant_id, b.name, b.city, b.sector, b.description, b.featured FROM booking_listings b JOIN tenants t ON t.id = b.tenant_id WHERE b.published AND t.approval_status = 'approved' ORDER BY b.updated_at DESC LIMIT 60",
     ),
   );
   const all = res.rows.map((r) => ({
@@ -59,7 +59,7 @@ export interface BookingPageData {
 // Randevu sayfası verisi. Sektörü olmayan veya yayında olmayan işletme için null döner.
 export async function getBookingPage(db: Db, tenantId: string): Promise<BookingPageData | null> {
   const tenant = await getTenant(db, tenantId);
-  if (!tenant || !tenant.sector) return null;
+  if (!tenant || !tenant.sector || tenant.approvalStatus !== "approved") return null;
   return withTenant(db, tenantId, async (tx) => {
     const p = await tx.query<Record<string, unknown>>("SELECT published, description, day_hours FROM tenant_profiles WHERE tenant_id = $1", [tenantId]);
     if (!p.rows[0] || !p.rows[0].published) return null;

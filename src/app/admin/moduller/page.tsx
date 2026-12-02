@@ -7,10 +7,9 @@ export const dynamic = "force-dynamic";
 export default async function ModulesPage() {
   const items = await listAdminModules(getDb());
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <h1 style={{ margin: 0 }}>Modüller</h1>
-      <p style={{ margin: 0, color: "var(--muted)" }}>Kapalı bir modül tüm firmalarda gizlenir; verileri silinmez. Hangi paketlerde olduğu Paketler sayfasında belirlenir.</p>
+    <>
+      <div className="adm-head"><div><h1>Modüller</h1><p>Kapalı bir modül tüm firmalarda gizlenir; verileri silinmez. Hangi paketlerde olduğu Paketler sayfasında belirlenir.</p></div></div>
       <ModuleFlags items={items} />
-    </div>
+    </>
   );
 }

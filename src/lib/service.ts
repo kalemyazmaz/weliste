@@ -44,11 +44,11 @@ export async function listAudit(db: Db, tenantId: string, limit = 100): Promise<
 
 export async function getTenant(db: Db, tenantId: string): Promise<Tenant | null> {
   const res = await db.transaction((tx) =>
-    tx.query<Row>("SELECT id, name, city, plan, sector FROM tenants WHERE id = $1", [tenantId]),
+    tx.query<Row>("SELECT id, name, city, plan, sector, approval_status FROM tenants WHERE id = $1", [tenantId]),
   );
   const r = res.rows[0];
   return r
-    ? { id: String(r.id), name: String(r.name), city: String(r.city), plan: r.plan as Tenant["plan"], sector: r.sector ? String(r.sector) : null }
+    ? { id: String(r.id), name: String(r.name), city: String(r.city), plan: r.plan as Tenant["plan"], sector: r.sector ? String(r.sector) : null, approvalStatus: String(r.approval_status ?? "approved") }
     : null;
 }
 

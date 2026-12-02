@@ -11,7 +11,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const db = getDb();
     const admin = await requireAdmin(db, readToken(req));
     const { id } = await ctx.params;
-    await setAdminUserFlags(db, admin.id, id, await readJson(req));
+    await setAdminUserFlags(db, admin.id, id, await readJson(req), admin);
     return Response.json({ ok: true });
   });
 }
