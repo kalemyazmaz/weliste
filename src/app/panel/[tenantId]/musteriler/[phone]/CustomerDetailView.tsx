@@ -11,6 +11,7 @@ import { DATE_FMT, DATE_TIME_FMT, STATUS, phoneLabel } from "../format";
 import { maskPhone } from "@/lib/phone-mask";
 import type { InstallmentPlan as Plan } from "@/lib/installments";
 import { InstallmentPlan } from "./InstallmentPlan";
+import { StaffAvatar } from "@/components/staff-avatar";
 
 interface Detail { phone: string; name: string; email: string; birthDate: string | null; gender: string; photo: string | null; createdAt: string | null; note: string; eventDate: string | null; venue: string; tags: string[]; history: Array<{ id: string; serviceName: string; startsAt: string; status: string; staffId: string | null }> }
 interface Account { balanceTl: number; open: Array<{ kind: string; id: string; title: string; date: string; totalTl: number; paidTl: number; balanceTl: number }>; sales: Array<{ id: string; date: string; totalTl: number }>; payments: Array<{ kind: string; title: string; amountTl: number; method: string; at: string }> }
@@ -36,7 +37,7 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
   staffNames: Record<string, string>; services: CatalogItem[]; products: CatalogItem[] | null;
   maskPhones: boolean; plan: Plan | null; canPlan: boolean;
   pkg: { name: string; upcoming: boolean; priceTl: number | null; features: string[]; deliverables: Array<{ name: string; qty: string }> } | null;
-  team: Array<{ name: string; role: string; color: string }>;
+  team: Array<{ name: string; role: string; color: string; photo: string | null; online: boolean }>;
   payAccount: { iban: string; holder: string; bank: string } | null;
 }) {
   const [copied, setCopied] = useState(false);
@@ -148,7 +149,7 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
                 )}
                 {team.length > 0 && (
                   <div className="cd-team">
-                    <span className="cd-team__avs" aria-hidden="true">{team.slice(0, 3).map((t) => <i key={t.name} style={t.color ? { background: t.color } : undefined}>{t.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toLocaleUpperCase("tr-TR")}</i>)}</span>
+                    <span className="cd-team__avs">{team.slice(0, 3).map((t) => <StaffAvatar key={t.name} name={t.name} photo={t.photo} color={t.color} online={t.online} size={34} />)}</span>
                     <span className="cd-team__text"><strong>{team.map((t) => t.name).join(" & ")}</strong><small>{team.map((t) => t.role || "Personel").join(" · ")}</small></span>
                     <Link className="btn btn--ghost btn--sm" href={`/panel/${tenantId}/randevular`}>Takvimde gör</Link>
                   </div>

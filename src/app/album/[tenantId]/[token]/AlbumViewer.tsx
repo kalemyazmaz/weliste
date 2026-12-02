@@ -6,7 +6,7 @@ import { SpreadCanvas } from "@/components/album-spread";
 
 interface Data {
   firm: string; title: string; clientName: string; status: string; size: AlbumSize;
-  binding: { material: string; color: string; coverText: string; box: boolean };
+  binding: { material: string; color: string; coverText: string; box: boolean; coverAssetId?: string | null };
   spreads: Spread[];
   photos: Record<string, { src: string; width: number; height: number }>;
   spreadW: number; spreadH: number;
@@ -54,7 +54,7 @@ export function AlbumViewer({ tenantId, token, data }: { tenantId: string; token
       <div className="av-book" onTouchStart={(e) => { touchX = e.touches[0].clientX; }} onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - touchX; if (Math.abs(d) > 40) go(page + (d < 0 ? 1 : -1)); }}>
         <div key={page} className={`av-page av-page--${dir}${page === 0 ? " av-page--cover" : ""}`} style={{ aspectRatio: page === 0 ? `${data.spreadW / 2} / ${data.spreadH}` : `${data.spreadW} / ${data.spreadH}` }}>
           {page === 0 ? (
-            <div className="av-cover" data-color={data.binding.color}><span>{data.binding.coverText || data.title}</span><small>{data.firm}</small></div>
+            <div className={`av-cover${data.binding.coverAssetId && data.photos[data.binding.coverAssetId] ? " has-photo" : ""}`} data-color={data.binding.color}>{data.binding.coverAssetId && data.photos[data.binding.coverAssetId] && <img className="av-cover__img" src={data.photos[data.binding.coverAssetId].src} alt="" />}<span>{data.binding.coverText || data.title}</span><small>{data.firm}</small></div>
           ) : (
             <SpreadCanvas size={data.size} spread={s!} photo={(id) => { const p = data.photos[id]; return p ? { ...p, alt: `Açılım ${page}` } : undefined; }} className="av-spread">
               {!isFree(s!) && <span className="av-gutter" aria-hidden="true" />}

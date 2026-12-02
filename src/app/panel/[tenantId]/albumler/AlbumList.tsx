@@ -73,6 +73,9 @@ export function AlbumList({ tenantId, initial, storageReady, customers }: { tena
           {initial.map((a) => (
             <li key={a.id}>
               <Link href={`/panel/${tenantId}/albumler/${a.id}`} className="al-card">
+                <span className="al-thumb" aria-hidden="true">
+                  {a.coverUrl ? <img src={a.coverUrl} alt="" loading="lazy" /> /* eslint-disable-line @next/next/no-img-element */ : <span>{a.title.trim().charAt(0).toLocaleUpperCase("tr-TR")}</span>}
+                </span>
                 <span className={`al-badge al-badge--${a.status}`}>{STATUS_LABEL[a.status] ?? a.status}</span>
                 <strong>{a.title}</strong>
                 <small>{a.clientName || "Müşteri belirtilmedi"}</small>

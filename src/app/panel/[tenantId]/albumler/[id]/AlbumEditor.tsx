@@ -150,6 +150,7 @@ export function AlbumEditor({ tenantId, initial, initialPrepress, canDelete, sto
     if (!res.ok) { setMsg({ ok: false, text: "Fotoğraf silinemedi." }); return; }
     setSpreads((s) => s.map((x) => ({ ...x, photos: x.photos.map((p) => (p === a.id ? null : p)) })));
     if (picked === a.id) setPicked(null);
+    setBinding((b) => (b.coverAssetId === a.id ? { ...b, coverAssetId: null } : b));
     await reload();
   }
 
@@ -605,8 +606,20 @@ export function AlbumEditor({ tenantId, initial, initialPrepress, canDelete, sto
                 <div className="ae-chips">{COLORS.map((c) => <button key={c} type="button" aria-pressed={binding.color === c} className={binding.color === c ? "is-on" : ""} onClick={() => change(setBinding)({ ...binding, color: c })}>{c}</button>)}</div>
               </fieldset>
               <label>Kapak yazısı<input value={binding.coverText} maxLength={60} placeholder="Örn. A & M · 14.06.2027" onChange={(e) => change(setBinding)({ ...binding, coverText: e.target.value })} /></label>
+              <fieldset><legend>Kapak görseli</legend>
+                {album.assets.length === 0 ? <p className="ae-hint">Önce fotoğraf yükleyin; albümdeki fotoğraflardan biri kapak olarak seçilir.</p> : (
+                  <div className="ae-covers" role="radiogroup" aria-label="Kapak görseli seç">
+                    <button type="button" role="radio" aria-checked={!binding.coverAssetId} className="ae-covers__none" onClick={() => change(setBinding)({ ...binding, coverAssetId: null })}>Görselsiz</button>
+                    {album.assets.map((a) => (
+                      <button key={a.id} type="button" role="radio" aria-checked={binding.coverAssetId === a.id} aria-label={a.filename} onClick={() => change(setBinding)({ ...binding, coverAssetId: a.id })}>
+                        <img src={a.thumbUrl} alt="" loading="lazy" /> {/* eslint-disable-line @next/next/no-img-element */}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
               <label className="ae-check"><input type="checkbox" checked={binding.box} onChange={(e) => change(setBinding)({ ...binding, box: e.target.checked })} />Albüm kutusu</label>
-              <div className="ae-cover" data-color={binding.color} aria-label="Kapak önizlemesi"><span>{binding.coverText || title}</span><small>{binding.material} · {binding.color}{binding.box ? " · kutulu" : ""}</small></div>
+              <div className={`ae-cover${binding.coverAssetId && assets.get(binding.coverAssetId) ? " has-photo" : ""}`} data-color={binding.color} aria-label="Kapak önizlemesi">{binding.coverAssetId && assets.get(binding.coverAssetId) && <img className="ae-cover__img" src={assets.get(binding.coverAssetId)!.thumbUrl} alt="" />}<span>{binding.coverText || title}</span><small>{binding.material} · {binding.color}{binding.box ? " · kutulu" : ""}</small></div>
             </div>
           )}
 

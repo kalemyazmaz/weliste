@@ -69,8 +69,9 @@ export const DEFAULT_BORDER = 6;
 
 export const MATERIALS = ["Deri", "Keten", "Kadife", "Fotoğraf baskılı", "Ahşap"] as const;
 export const COLORS = ["Krem", "Petrol", "Siyah", "Bordo", "Gri", "Bej"] as const;
-export interface Binding { material: string; color: string; coverText: string; box: boolean }
-export const DEFAULT_BINDING: Binding = { material: "Keten", color: "Krem", coverText: "", box: false };
+// coverAssetId: kapak görseli (albüm fotoğraflarından biri); albüm listesinde, cilt önizlemesinde ve müşteri albümünün kapağında görünür.
+export interface Binding { material: string; color: string; coverText: string; box: boolean; coverAssetId: string | null }
+export const DEFAULT_BINDING: Binding = { material: "Keten", color: "Krem", coverText: "", box: false, coverAssetId: null };
 
 export const STATUS_LABEL: Record<string, string> = {
   taslak: "Taslak", musteride: "Müşteri onayında", degisiklik: "Değişiklik istendi", onaylandi: "Onaylandı", baskida: "Baskıda", teslim: "Teslim edildi",

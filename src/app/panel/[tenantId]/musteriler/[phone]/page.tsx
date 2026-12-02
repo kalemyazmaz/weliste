@@ -57,7 +57,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ tenan
     features: svc?.features ?? [], deliverables: svc?.deliverables ?? [],
   } : null;
   const teamIds = [...new Set([...upcoming, ...live].map((h) => h.staffId).filter((x): x is string => Boolean(x)))];
-  const team = teamIds.map((id) => staff.find((x) => x.id === id)).filter(Boolean).map((x) => ({ name: x!.name, role: x!.role, color: x!.color }));
+  const team = teamIds.map((id) => staff.find((x) => x.id === id)).filter(Boolean).map((x) => ({ name: x!.name, role: x!.role, color: x!.color, photo: x!.photo, online: x!.online }));
   const payAccount = await getPayAccount(db, tenantId);
 
   return (

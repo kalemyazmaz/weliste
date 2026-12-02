@@ -1065,3 +1065,7 @@ END $$;
 ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS pay_iban text NOT NULL DEFAULT '' CHECK (pay_iban = '' OR pay_iban ~ '^TR[0-9]{24}$');
 ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS pay_holder text NOT NULL DEFAULT '' CHECK (char_length(pay_holder) <= 120);
 ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS pay_bank text NOT NULL DEFAULT '' CHECK (char_length(pay_bank) <= 60);
+
+-- Personel profil fotoğrafı (256 px JPEG/PNG/WebP data URL) ve çevrimiçi durumu için kullanıcının son görülme zamanı (2026-12-02).
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS photo text CHECK (photo IS NULL OR char_length(photo) <= 200000);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;

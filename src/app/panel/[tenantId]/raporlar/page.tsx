@@ -1,3 +1,5 @@
+import { listStaff } from "@/lib/workspace";
+import { StaffAvatar } from "@/components/staff-avatar";
 import { maskPhone, permsFor } from "@/lib/staff-perms";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -96,6 +98,7 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
   let period;
   try { period = parsePeriod(sp.donem, sp.bas, sp.bit); } catch { period = parsePeriod("ay", null, null); }
   const r = await getReport(db, tenantId, period);
+  const staffById = new Map((await listStaff(db, tenantId)).map((x) => [x.id, x]));
   const m = r.money, a = r.appts, c = r.customers;
   const ch = change(m.income, m.prevIncome);
   const base = `/panel/${tenantId}/raporlar`;
@@ -236,7 +239,7 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
             <div className="rp-team">
               {r.staff.map((x) => (
                 <article key={x.id ?? "none"} className="rp-member">
-                  <span className="sf-av sf-av--lg" aria-hidden="true">{x.name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toLocaleUpperCase("tr-TR")}</span>
+                  <StaffAvatar name={x.name} photo={x.id ? staffById.get(x.id)?.photo : null} color={x.id ? staffById.get(x.id)?.color : null} online={x.id ? staffById.get(x.id)?.online : false} size={44} />
                   <span className="rp-member__pct" data-zero={x.total && x.completed ? undefined : ""}>{x.total ? `%${Math.round((x.completed / x.total) * 100)}` : "—"}</span>
                   <span className="rp-member__who"><strong>{x.name}</strong><small>{x.total} randevu · {x.total ? `%${Math.round((x.completed / x.total) * 100)} tamamlandı` : "randevu yok"}{x.noShow ? ` · ${x.noShow} gelmedi` : ""}</small></span>
                   <span className="rp-member__num"><small>Randevu değeri</small><b>{TL(x.value)}</b></span>

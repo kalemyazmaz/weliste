@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import type { StaffOverviewRow, StaffSummary } from "@/lib/staff-overview";
 import { EarningsDrawer } from "./EarningsDrawer";
 import { STAFF_COLORS } from "@/lib/staff-colors";
+import { StaffAvatar } from "@/components/staff-avatar";
+import { PhotoField } from "../musteriler/PhotoField";
 
 // Personel & ekip (Stitch): göstergeler, haftalık görev dağılımı, ekip tablosu (görev ilerlemesi, çalışma modeli, ödeme ve gelir),
 // aktiflik anahtarı ve düzenleme çekmecesi. Para bilgileri yalnızca sahibe gösterilir.
@@ -70,7 +72,7 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
           <div className="sf-week">
             {busyWeek.map((s) => (
               <article key={s.id} className="sf-task">
-                <header><span className="sf-av" aria-hidden="true">{initials(s.name)}</span><span><strong>{s.name}</strong><small>{s.role || "Personel"}</small></span><span className="sf-badge">{s.weekTotal} iş</span></header>
+                <header><StaffAvatar name={s.name} photo={s.photo} color={s.color} online={s.online} size={34} /><span><strong>{s.name}</strong><small>{s.role || "Personel"}</small></span><span className="sf-badge">{s.weekTotal} iş</span></header>
                 <div className="sf-task__body"><strong>{s.next!.service}</strong><span>{s.next!.customer}</span><span className="sf-task__when">{WHEN.format(new Date(s.next!.startsAt))}</span></div>
               </article>
             ))}
@@ -109,7 +111,7 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
             return (
               <div key={s.id} className={`sf-tr cr-row${isOwner ? "" : " is-basic"}${s.active ? "" : " is-off"}`} role="row">
                 <div className="cr-who" role="cell">
-                  <span className="sf-av sf-av--lg" aria-hidden="true" style={s.color ? { background: s.color } : undefined}>{initials(s.name)}</span>
+                  <StaffAvatar name={s.name} photo={s.photo} color={s.color} online={s.online} size={44} />
                   <span className="cr-who__text"><strong>{s.name}</strong><small className="sf-dmeta">{s.role || "Personel"}{email ? ` · ${email}` : " · Hesap bağlı değil"}</small><small className="sf-mmeta">{s.role || "Personel"} • {s.monthTotal} randevu bu ay</small></span>
                 </div>
                 <div role="cell"><span className={`cr-chip cr-chip--${m.tone}`}>{payroll || isOwner ? m.label : "—"}</span></div>
@@ -158,6 +160,7 @@ function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDele
   const [busy, setBusy] = useState(false);
   const [color, setColor] = useState(item?.color ?? "");
   const [role, setRole] = useState(item?.role ?? "");
+  const [photo, setPhoto] = useState<string | null>(item?.photo ?? null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -169,7 +172,7 @@ function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDele
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     setBusy(true); setError(null);
-    const extra = { color, viewAll: f.get("viewAll") === "on", finance: f.get("finance") === "on", hidePhones: f.get("hidePhones") === "on" };
+    const extra = { color, photo, viewAll: f.get("viewAll") === "on", finance: f.get("finance") === "on", hidePhones: f.get("hidePhones") === "on" };
     const err = await api(item ? `${base}/${item.id}` : base, item ? "PATCH" : "POST", item ? { name: f.get("name"), role: f.get("role"), userId: f.get("userId") || null, ...extra } : { name: f.get("name"), role: f.get("role"), ...extra });
     setBusy(false);
     if (err) setError(err); else onSaved();
@@ -184,8 +187,8 @@ function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDele
         <div className="dr-body">
           {item && (
             <div className="sf-sum">
-              <span className="sf-av sf-av--xl" aria-hidden="true" style={color ? { background: color } : undefined}>{item.name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toLocaleUpperCase("tr-TR")}</span>
-              <span className="sf-sum__who"><strong>{item.name}</strong><small>{item.role || "Personel"}{item.active ? "" : " · Pasif"}</small></span>
+              <StaffAvatar name={item.name} photo={photo} color={color} online={item.online} size={56} />
+              <span className="sf-sum__who"><strong>{item.name}</strong><small>{item.role || "Personel"}{item.active ? "" : " · Pasif"}{item.online ? " · Çevrimiçi" : ""}</small></span>
               <dl className="sf-sum__stats">
                 <div><dt>Bu ay</dt><dd>{item.monthTotal}<small> randevu</small></dd></div>
                 <div><dt>Tamamlanan</dt><dd>{item.monthDone}</dd></div>
@@ -196,6 +199,7 @@ function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDele
           <form id="sf-form" className="dr-form" onSubmit={save}>
             <section className="dr-sec">
               <h3 className="dr-sec__title">Kişi bilgileri</h3>
+              <PhotoField value={photo} onChange={setPhoto} />
               <label className="ap-field">Ad soyad<input className="ap-input" name="name" required minLength={2} maxLength={120} defaultValue={item?.name} /></label>
               <label className="ap-field">Uzmanlık / unvan<input className="ap-input" name="role" maxLength={80} value={role} onChange={(e) => setRole(e.target.value)} placeholder="Baş fotoğrafçı, makyaj sanatçısı…" /></label>
               <div className="sf-roles" role="group" aria-label="Uzmanlık seç">

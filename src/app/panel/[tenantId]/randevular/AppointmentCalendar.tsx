@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { maskPhone } from "@/lib/phone-mask";
+import { StaffAvatar } from "@/components/staff-avatar";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { InquiriesPanel, NotesPanel, type Inquiry, type Note } from "./SidePanels";
@@ -44,7 +45,7 @@ interface Props {
   rangeTo: string;
   items: CalAppt[];
   services: Array<{ id: string; name: string; durationMin: number; priceTl: number }>;
-  staff: Array<{ id: string; name: string; color?: string }>;
+  staff: Array<{ id: string; name: string; color?: string; photo?: string | null; online?: boolean }>;
   products: Array<{ id: string; name: string; priceTl: number }> | null;
   customers: Array<{ phone: string; name: string }>;
   dayHours: Array<{ open: number; close: number } | null>;
@@ -279,7 +280,7 @@ export function AppointmentCalendar(p: Props) {
           <button type="button" aria-pressed={staffFilter === ""} onClick={() => setStaffFilter("")}><i aria-hidden="true">{p.staff.length}</i><span>Tümü</span></button>
           {p.staff.map((x) => (
             <button key={x.id} type="button" aria-pressed={staffFilter === x.id} onClick={() => setStaffFilter(staffFilter === x.id ? "" : x.id)}>
-              <i aria-hidden="true" style={x.color ? { background: x.color } : undefined}>{x.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toLocaleUpperCase("tr-TR")}</i><span>{x.name.split(" ")[0]}</span>
+              <StaffAvatar name={x.name} photo={x.photo} color={x.color} online={x.online} size={48} /><span>{x.name.split(" ")[0]}</span>
             </button>
           ))}
         </div>
@@ -806,7 +807,7 @@ function NewAppointment(p: Props & { api: string; date: string; time?: string; o
               {p.staff.map((x) => (
                 <label key={x.id} className={`dr-chip${staffId === x.id ? " is-on" : ""}`}>
                   <input type="radio" name="staff" checked={staffId === x.id} onChange={() => setStaffId(x.id)} />
-                  <span className="dr-chip__av" aria-hidden="true">{x.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toLocaleUpperCase("tr-TR")}</span>{x.name}
+                  <StaffAvatar name={x.name} photo={x.photo} color={x.color} online={x.online} size={24} />{x.name}
                 </label>
               ))}
             </div>

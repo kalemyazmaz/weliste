@@ -2825,7 +2825,7 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
   .rp-strip strong { font-size: 1.35rem; }
   /* Ekip: başlık satırı + iki değer */
   .rp-member { grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: "av who pct" "a a b"; column-gap: 12px; row-gap: 10px; }
-  .rp-member > .sf-av { grid-area: av; }
+  .rp-member > .sf-av, .rp-member > .sav { grid-area: av; }
   .rp-member__who { grid-area: who; }
   .rp-member__pct { display: inline-block; grid-area: pct; padding: 3px 10px; border-radius: 999px; background: var(--ok-soft); color: var(--teal-ink); font-size: .78rem; font-weight: 800; }
   .rp-member__pct[data-zero] { background: var(--subtle); color: var(--muted); }
@@ -2938,3 +2938,45 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
   .cd-fin-tab .ip-sum { display: none; }
 }
 @media (max-width: 640px) { .dv .dr .ap-actions .ap-danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, var(--line)); } }
+
+/* ===== Personel avatarı: fotoğraf ve çevrimiçi gradyan halka (2026-12-02) ===== */
+.sav { position: relative; flex: none; display: inline-grid; place-items: center; width: var(--sav, 44px); height: var(--sav, 44px); border-radius: 999px; isolation: isolate; }
+.sav > img, .sav__ini { position: relative; z-index: 1; width: 100%; height: 100%; border-radius: 999px; object-fit: cover; }
+.sav__ini { display: grid; place-items: center; background: #0E3A47; color: #fff; font-size: calc(var(--sav, 44px) * .34); font-weight: 800; letter-spacing: .02em; }
+.sav.is-online::before { content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 999px; background: conic-gradient(#17B8A6, #6FE0C2, #F2B84B, #EC806E, #A78BFA, #17B8A6); animation: sav-spin 3.2s linear infinite, sav-glow 2.4s ease-in-out infinite; }
+.sav.is-online::after { content: ""; position: absolute; inset: -1.5px; z-index: 0; border-radius: 999px; background: var(--surface); }
+@keyframes sav-spin { to { transform: rotate(360deg); } }
+@keyframes sav-glow { 0%, 100% { filter: drop-shadow(0 0 2px rgba(23, 184, 166, .35)); } 50% { filter: drop-shadow(0 0 9px rgba(23, 184, 166, .75)); } }
+@media (prefers-reduced-motion: reduce) { .sav.is-online::before { animation: none; filter: drop-shadow(0 0 5px rgba(23, 184, 166, .55)); } }
+.ap-mstaff .sav { --sav: 48px; }
+.ap-mstaff button[aria-pressed="true"] .sav { outline: 2px solid var(--text); outline-offset: 5px; }
+.ap-mstaff button:first-child i { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 999px; background: var(--subtle); color: var(--text); font-style: normal; font-weight: 800; }
+.cd-team__avs .sav { margin-left: -6px; } .cd-team__avs .sav:first-child { margin-left: 0; } .dr-chip .sav { margin-right: 2px; }
+
+/* ===== Albüm kapak görseli (2026-12-02) ===== */
+.al-card { overflow: hidden; }
+.al-thumb { display: grid; place-items: center; margin: -18px -18px 6px; aspect-ratio: 16 / 9; overflow: hidden; background: var(--hero-grad); color: rgba(255, 255, 255, .85); }
+.al-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.al-thumb > span { font-family: var(--font-display); font-style: italic; font-size: 2.4rem; }
+.ae-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; max-height: 220px; overflow-y: auto; padding: 2px; }
+.ae-covers button { position: relative; aspect-ratio: 1; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 10px; background: var(--subtle); cursor: pointer; }
+.ae-covers img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ae-covers button[aria-checked="true"] { border-color: #0E3A47; box-shadow: 0 0 0 2px var(--surface) inset; }
+.ae-covers button[aria-checked="true"]::after { content: "✓"; position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: #0E3A47; color: #fff; font-size: .7rem; }
+.ae-covers button:focus-visible { outline: none; box-shadow: var(--focus); }
+.ae-covers__none { color: var(--muted); font: inherit; font-size: .74rem; font-weight: 700; }
+.ae-hint { margin: 0; color: var(--muted); font-size: .84rem; }
+/* Fotoğraf pencereli kapak: görsel üstte çerçeveli, yazı altta */
+.ae-cover.has-photo, .av-cover.has-photo { align-content: center; justify-items: center; gap: 10px; padding: 22px 20px; }
+.ae-cover__img, .av-cover__img { width: min(72%, 360px); aspect-ratio: 4 / 3; object-fit: cover; border: 4px solid rgba(255, 255, 255, .85); border-radius: 3px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+/* Müşteri albüm görüntüleyici: mobilde taşma düzeltmesi (2026-12-02) */
+.av { grid-template-columns: minmax(0, 1fr); }
+.av > * { min-width: 0; max-width: 100%; }
+@media (max-width: 640px) {
+  .av-page--cover { width: min(100%, 420px); height: auto; max-height: none; }
+  .av-intro p { overflow-wrap: anywhere; }
+  .av-nav { flex-wrap: wrap; justify-content: center; }
+}
+/* Çevrimiçi halka biraz daha kalın */
+.sav.is-online::before { inset: -5px; }
+.sav.is-online::after { inset: -2px; }

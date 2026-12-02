@@ -16,7 +16,7 @@ export const MAX_THUMB_BYTES = 2 * 1024 * 1024;
 const MAX_ASSETS = 400;
 const MIMES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/tiff": "tif" };
 
-export interface AlbumSummary { id: string; title: string; clientName: string; clientPhone: string; size: AlbumSize; status: string; spreadCount: number; assetCount: number; shareToken: string; updatedAt: string }
+export interface AlbumSummary { id: string; title: string; clientName: string; clientPhone: string; size: AlbumSize; status: string; spreadCount: number; assetCount: number; shareToken: string; updatedAt: string; coverUrl?: string | null }
 export interface AlbumAsset { id: string; filename: string; width: number; height: number; bytes: number; thumbUrl: string; fullUrl: string; source: string | null }
 export interface AlbumDetail extends AlbumSummary { binding: Binding; spreads: Spread[]; clientNote: string; assets: AlbumAsset[] }
 
@@ -36,10 +36,15 @@ export async function listAlbums(db: Db, tenantId: string): Promise<AlbumSummary
   await requireAlbumsModule(db, tenantId);
   return withTenant(db, tenantId, async (tx) => {
     const r = await tx.query<Record<string, unknown>>(
-      "SELECT a.*, (SELECT count(*)::int FROM album_assets s WHERE s.album_id = a.id) AS asset_count FROM albums a ORDER BY a.updated_at DESC LIMIT 200",
+      `SELECT a.*, (SELECT count(*)::int FROM album_assets s WHERE s.album_id = a.id) AS asset_count,
+              COALESCE(
+                (SELECT COALESCE(s.thumb_key, s.storage_key) FROM album_assets s WHERE s.album_id = a.id AND s.id = a.binding->>'coverAssetId'),
+                (SELECT COALESCE(s.thumb_key, s.storage_key) FROM album_assets s WHERE s.album_id = a.id ORDER BY s.created_at LIMIT 1)
+              ) AS cover_key
+       FROM albums a ORDER BY a.updated_at DESC LIMIT 200`,
     );
-    return r.rows.map(toSummary);
-  });
+    return r.rows;
+  }).then((rows) => Promise.all(rows.map(async (x) => ({ ...toSummary(x), coverUrl: x.cover_key ? await readUrl(String(x.cover_key)) : null }))));
 }
 
 function parseBinding(raw: unknown): Binding {
@@ -49,6 +54,7 @@ function parseBinding(raw: unknown): Binding {
     color: typeof b.color === "string" && (COLORS as readonly string[]).includes(b.color) ? b.color : DEFAULT_BINDING.color,
     coverText: typeof b.coverText === "string" ? b.coverText.trim().slice(0, 60) : "",
     box: b.box === true,
+    coverAssetId: typeof b.coverAssetId === "string" && /^[A-Za-z0-9-]{1,64}$/.test(b.coverAssetId) ? b.coverAssetId : null,
   };
 }
 
@@ -121,7 +127,15 @@ export async function updateAlbum(db: Db, tenantId: string, id: string, raw: unk
       set("client_phone", ph);
     }
     if (b.size !== undefined) { if (!(SIZE_KEYS as string[]).includes(String(b.size))) throw new AppError(422, "validation", ["size"]); set("size", b.size); }
-    if (b.binding !== undefined) set("binding", JSON.stringify(parseBinding(b.binding)), "::jsonb");
+    if (b.binding !== undefined) {
+      const binding = parseBinding(b.binding);
+      // Kapak görseli bu albümün dosyalarından biri olmalı.
+      if (binding.coverAssetId) {
+        const ok = await tx.query("SELECT 1 FROM album_assets WHERE id = $1 AND album_id = $2", [binding.coverAssetId, id]);
+        if (!ok.rows.length) throw new AppError(422, "validation", ["coverAssetId"]);
+      }
+      set("binding", JSON.stringify(binding), "::jsonb");
+    }
     if (b.spreads !== undefined) {
       const ids = await tx.query<{ id: string }>("SELECT id FROM album_assets WHERE album_id = $1", [id]);
       const spreads = cleanSpreads(b.spreads, new Set(ids.rows.map((r) => r.id)));
@@ -212,6 +226,8 @@ export async function deleteAsset(db: Db, tenantId: string, albumId: string, ass
   await requireAlbumsModule(db, tenantId);
   const keys = await withTenant(db, tenantId, async (tx) => {
     const r = await tx.query<{ storage_key: string; thumb_key: string | null }>("DELETE FROM album_assets WHERE id = $1 AND album_id = $2 RETURNING storage_key, thumb_key", [assetId, albumId]);
+    // Silinen dosya kapak görseliyse kapak temizlenir.
+    await tx.query("UPDATE albums SET binding = binding - 'coverAssetId' WHERE id = $1 AND binding->>'coverAssetId' = $2", [albumId, assetId]);
     if (!r.rows.length) throw new AppError(404, "not_found");
     // Açılımlardaki referansları temizle.
     const a = await tx.query<{ spreads: Spread[] }>("SELECT spreads FROM albums WHERE id = $1", [albumId]);

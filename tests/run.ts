@@ -1868,6 +1868,11 @@ test("albums: collage geometry, crop DPI, settings cleanup, customer link and de
   assert.match(album.assets[0].filename, /^Düğün seçimi-00\d\.jpg$/);
   // Kolaj ayarları kaydedilir; yakınlaştırılmış kutu DPI kontrolüne yansır; dosya silinince kırpma da temizlenir
   const [a1, a2] = album.assets.map((a) => a.id);
+  // Kapak görseli: albümün kendi dosyası olmalı; listede kapak adresi döner; dosya silinince kapak temizlenir
+  await expectAppError(al.updateAlbum(db, "ak-1", id, { binding: { coverAssetId: "baska-dosya" } }, "x"), 422, "validation");
+  await al.updateAlbum(db, "ak-1", id, { binding: { material: "Keten", color: "Petrol", coverText: "Z & C", box: false, coverAssetId: a1 } }, "x");
+  assert.equal((await al.getAlbum(db, "ak-1", id)).binding.coverAssetId, a1);
+  assert.ok((await al.listAlbums(db, "ak-1")).find((x) => x.id === id)?.coverUrl, "listede kapak görseli");
   await al.updateAlbum(db, "ak-1", id, { spreads: [{ layout: "ikili", photos: [a1, a2], crops: [{ z: 2, x: 0, y: 0, rot: 0 }, null], gap: 8, radius: 6, bg: "#f4efe6" }, { layout: "ciftegik", photos: [a2, null], border: 5 }] }, "x");
   album = await al.getAlbum(db, "ak-1", id);
   assert.equal(album.spreads[0].gap, 8);
@@ -1881,6 +1886,7 @@ test("albums: collage geometry, crop DPI, settings cleanup, customer link and de
   assert.equal(pub.spreads[0].gap, 8);
   assert.equal(pub.photos[a1].width, 1400);
   await al.deleteAsset(db, "ak-1", id, a1, "x");
+  assert.equal((await al.getAlbum(db, "ak-1", id)).binding.coverAssetId, null, "silinen dosya kapaktan kalkar");
   album = await al.getAlbum(db, "ak-1", id);
   assert.deepEqual(album.spreads[0].photos, [null, a2]);
   assert.equal(album.spreads[0].crops?.[0] ?? null, null);
@@ -2221,6 +2227,32 @@ test("ledger: a single day can be listed and the week strip gets daily totals", 
   assert.equal(w.length, 7);
   assert.equal(w[0].day, "2026-11-30", "hafta pazartesi başlar");
   assert.deepEqual([w[0].income, w[2].expense, w[1].income], [1000, 400, 0]);
+});
+
+test("staff: profile photo is validated and kept; online means a linked account seen in the last 5 minutes", async () => {
+  const { updateStaff } = await import("../src/lib/workspace");
+  await seedTenant(db, "ph-1", "Foto Stüdyo");
+  await addStaff(db, "ph-1", { name: "Merve Aydın", photo: "data:image/png;base64,iVBORw0KGgo=" });
+  let st = (await listStaff(db, "ph-1"))[0];
+  assert.equal(st.photo, "data:image/png;base64,iVBORw0KGgo=");
+  assert.equal(st.online, false, "hesap bağlı değil");
+  await expectAppError(updateStaff(db, "ph-1", st.id, { photo: "javascript:alert(1)" }), 422, "validation");
+  await updateStaff(db, "ph-1", st.id, { role: "Fotoğrafçı" });
+  assert.ok((await listStaff(db, "ph-1"))[0].photo, "gönderilmeyen fotoğraf korunur");
+  const uid = await createUser(db, "online-personel@example.com", "sifre-online-123");
+  await db.transaction((tx) => tx.query("INSERT INTO memberships (tenant_id, user_id, role) VALUES ('ph-1', $1, 'staff')", [uid]));
+  await updateStaff(db, "ph-1", st.id, { userId: uid, photo: null });
+  st = (await listStaff(db, "ph-1"))[0];
+  assert.equal(st.photo, null, "null fotoğrafı kaldırır");
+  assert.equal(st.online, false, "henüz giriş yok");
+  const { token: tok } = await login(db, "online-personel@example.com", "sifre-online-123", "127.0.0.9");
+  await currentUser(db, tok);
+  assert.equal((await listStaff(db, "ph-1"))[0].online, true, "panel isteği çevrimiçi yapar");
+  await db.transaction((tx) => tx.query("UPDATE users SET last_seen_at = now() - interval '6 minutes' WHERE id = $1", [uid]));
+  assert.equal((await listStaff(db, "ph-1"))[0].online, false, "5 dakikadan eski görülme çevrimdışı");
+  await currentUser(db, tok);
+  await logout(db, tok);
+  assert.equal((await listStaff(db, "ph-1"))[0].online, false, "çıkış çevrimiçi durumu kapatır");
 });
 
 async function main() {

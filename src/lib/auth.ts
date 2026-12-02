@@ -183,10 +183,16 @@ export async function confirmPasswordReset(db: Db, token: unknown, password: unk
 
 export async function currentUser(db: Db, token: string): Promise<{ id: string; email: string; isAdmin: boolean } | null> {
   // Devre dışı bırakılan kullanıcının oturumu geçersiz sayılır.
+  // Son görülme zamanı (personelin çevrimiçi halkası için) dakikada en fazla bir kez güncellenir.
   const res = await db.transaction((tx) =>
     tx.query<{ id: string; email: string; is_admin: boolean }>(
-      `SELECT u.id, u.email, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled`,
+      `WITH me AS (
+         SELECT u.id, u.email, u.is_admin, u.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled
+       ), touch AS (
+         UPDATE users SET last_seen_at = now() WHERE id IN (SELECT id FROM me WHERE last_seen_at IS NULL OR last_seen_at < now() - interval '1 minute') RETURNING 1
+       )
+       SELECT id, email, is_admin FROM me`,
       [hashToken(token)],
     ),
   );
@@ -195,7 +201,11 @@ export async function currentUser(db: Db, token: string): Promise<{ id: string; 
 }
 
 export async function logout(db: Db, token: string): Promise<void> {
-  await db.transaction((tx) => tx.query("DELETE FROM sessions WHERE token_hash = $1", [hashToken(token)]));
+  await db.transaction(async (tx) => {
+    // Çıkışta çevrimiçi durumu hemen kapanır.
+    await tx.query("UPDATE users SET last_seen_at = NULL WHERE id = (SELECT user_id FROM sessions WHERE token_hash = $1)", [hashToken(token)]);
+    await tx.query("DELETE FROM sessions WHERE token_hash = $1", [hashToken(token)]);
+  });
 }
 
 export async function membershipRole(db: Db, userId: string, tenantId: string): Promise<string | null> {

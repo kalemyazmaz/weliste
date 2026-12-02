@@ -345,3 +345,9 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - Testler 105/105.
 - Stüdyo tahsilat hesabı (2026-12-02): `tenant_profiles.pay_iban/pay_holder/pay_bank`, `src/lib/pay-account.ts`. Yalnızca TR IBAN (mod 97 kontrolü), hesap sahibi zorunlu. Sahip Ayarlar → "Tahsilat hesabı" bölümünden girer. Müşteri finans sekmesinde kopyala düğmesiyle ve taksit hatırlatma mesajında görünür. Denetim kaydında IBAN kısaltılmış tutulur.
 - Müşteri detayı genel bakış: "Hizmet paketi kapsamı" (sıradaki, yoksa en son randevunun hizmetinin kapsamı ve teslim ürünleri; hizmet adıyla eşlenir) ve atanan ekip.
+
+## Albüm kapak görseli, personel fotoğrafı, çevrimiçi halka (2026-12-02)
+
+- Albüm kapağı: `binding.coverAssetId` (albümün kendi dosyalarından biri; değilse 422). Cilt sekmesinde seçilir. Albüm listesindeki kartta (seçilmemişse ilk fotoğraf), cilt önizlemesinde ve müşteri albümünün kapağında fotoğraf pencereli kapak olarak görünür. Dosya silinince kapak temizlenir.
+- Personel fotoğrafı: `staff.photo` (256 px data URL, ≤200 KB; müşteri fotoğrafıyla aynı yöntem). Ortak bileşen `src/components/staff-avatar.tsx`.
+- Çevrimiçi: `users.last_seen_at`, `currentUser` içinde dakikada en fazla bir kez güncellenir; çıkışta sıfırlanır. Personel, panel hesabı bağlıysa ve son 5 dakikada görüldüyse çevrimiçidir; avatarının çevresinde dönen, parlayan gradyan halka çıkar (hareket azaltma tercihinde dönmez).

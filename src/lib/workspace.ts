@@ -146,7 +146,11 @@ export async function deleteService(db: Db, tenantId: string, id: string, actor?
 }
 
 // ---------- Personel ----------
-export interface StaffRow { id: string; name: string; role: string; userId: string | null; active: boolean; color: string; viewAll: boolean; finance: boolean; hidePhones: boolean }
+export interface StaffRow { id: string; name: string; role: string; userId: string | null; active: boolean; color: string; viewAll: boolean; finance: boolean; hidePhones: boolean; photo: string | null; online: boolean }
+
+// Çevrimiçi: panel hesabı bağlı ve son 5 dakikada paneli kullanmış.
+export const ONLINE_SQL = "(SELECT u.last_seen_at > now() - interval '5 minutes' FROM users u WHERE u.id = s.user_id)";
+const STAFF_PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 export { STAFF_COLORS } from "./staff-colors";
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -156,15 +160,22 @@ function staffExtras(b: Record<string, unknown>, bad: string[]) {
   let color: string | undefined;
   if ("color" in b) { color = typeof b.color === "string" ? b.color.trim() : ""; if (color && !HEX.test(color)) bad.push("color"); }
   const flag = (k: string) => (k in b ? b[k] === true || b[k] === "true" : undefined);
-  return { color, viewAll: flag("viewAll"), finance: flag("finance"), hidePhones: flag("hidePhones") };
+  // Fotoğraf: undefined = değişmez, null/"" = kaldır.
+  let photo: string | null | undefined;
+  if ("photo" in b) {
+    photo = typeof b.photo === "string" && b.photo ? b.photo : null;
+    if (photo && (!STAFF_PHOTO_RE.test(photo) || photo.length > 200000)) bad.push("photo");
+  }
+  return { color, viewAll: flag("viewAll"), finance: flag("finance"), hidePhones: flag("hidePhones"), photo };
 }
 
 export async function listStaff(db: Db, tenantId: string): Promise<StaffRow[]> {
   return withTenant(db, tenantId, async (tx) => {
-    const r = await tx.query("SELECT id, name, role, user_id, active, color, view_all, finance, hide_phones FROM staff ORDER BY created_at");
+    const r = await tx.query(`SELECT s.id, s.name, s.role, s.user_id, s.active, s.color, s.view_all, s.finance, s.hide_phones, s.photo, COALESCE(${ONLINE_SQL}, false) AS online FROM staff s ORDER BY s.created_at`);
     return r.rows.map((x) => ({
       id: String(x.id), name: String(x.name), role: String(x.role), userId: x.user_id ? String(x.user_id) : null, active: Boolean(x.active),
       color: String(x.color ?? ""), viewAll: Boolean(x.view_all), finance: Boolean(x.finance), hidePhones: Boolean(x.hide_phones),
+      photo: x.photo ? String(x.photo) : null, online: Boolean(x.online),
     }));
   });
 }
@@ -179,8 +190,8 @@ export async function addStaff(db: Db, tenantId: string, raw: unknown, actor?: s
   if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
     const id = randomUUID();
-    await tx.query("INSERT INTO staff (id, tenant_id, name, role, color, view_all, finance, hide_phones) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-      [id, tenantId, name, role, x.color ?? "", x.viewAll ?? false, x.finance ?? false, x.hidePhones ?? false]);
+    await tx.query("INSERT INTO staff (id, tenant_id, name, role, color, view_all, finance, hide_phones, photo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [id, tenantId, name, role, x.color ?? "", x.viewAll ?? false, x.finance ?? false, x.hidePhones ?? false, x.photo ?? null]);
     await audit(tx, tenantId, actor, "staff.add", id, { name });
   });
 }
@@ -199,9 +210,10 @@ export async function updateStaff(db: Db, tenantId: string, id: string, raw: unk
     const before = await tx.query<{ view_all: boolean; finance: boolean; hide_phones: boolean }>("SELECT view_all, finance, hide_phones FROM staff WHERE id = $1", [id]);
     const r = await tx.query(
       `UPDATE staff SET name = COALESCE($2, name), role = COALESCE($3, role), active = COALESCE($4, active),
-         color = COALESCE($5, color), view_all = COALESCE($6, view_all), finance = COALESCE($7, finance), hide_phones = COALESCE($8, hide_phones)
+         color = COALESCE($5, color), view_all = COALESCE($6, view_all), finance = COALESCE($7, finance), hide_phones = COALESCE($8, hide_phones),
+         photo = CASE WHEN $9 THEN $10 ELSE photo END
        WHERE id = $1 RETURNING id, name, view_all, finance, hide_phones`,
-      [id, name, role, active, x.color ?? null, x.viewAll ?? null, x.finance ?? null, x.hidePhones ?? null],
+      [id, name, role, active, x.color ?? null, x.viewAll ?? null, x.finance ?? null, x.hidePhones ?? null, x.photo !== undefined, x.photo ?? null],
     );
     if (!r.rows.length) throw new AppError(404, "not_found");
     // Hesap bağlantısı yalnızca "userId" gönderildiğinde değişir. Bağlı kullanıcı işletmenin üyesi olmalıdır.
