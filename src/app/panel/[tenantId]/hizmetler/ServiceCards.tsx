@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { VENUE_MENUS, venueMenuLabel } from "@/lib/venue-catalog";
+import type { ServicePerformance } from "@/lib/service-performance";
 
 // Hizmetler & paketler (Stitch): paket kartları (etiket, satış anahtarı, kapsam maddeleri, fiyat, maliyet ve marj),
 // düzenleme çekmecesi ve "yeni paket" kartı. Yalnızca sahip düzenler.
@@ -29,7 +30,7 @@ async function api(url: string, method: string, body?: unknown): Promise<string 
 
 const Svg = ({ d, size = 16 }: { d: string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 
-export function ServiceCards({ tenantId, services, isOwner, sector }: { tenantId: string; services: ServiceItem[]; isOwner: boolean; sector: string | null }) {
+export function ServiceCards({ tenantId, services, isOwner, sector, perf }: { tenantId: string; services: ServiceItem[]; isOwner: boolean; sector: string | null; perf: ServicePerformance }) {
   const venue = sector === "dugun-salonu";
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +72,17 @@ export function ServiceCards({ tenantId, services, isOwner, sector }: { tenantId
         <div className="cr-kpi"><span className="cr-kpi__label">Ortalama kâr marjı</span><strong>{avgMargin === null ? "—" : `%${avgMargin}`}</strong><em className="cr-kpi__note">{withCost.length ? `${withCost.length} pakette maliyet girildi` : "Maliyet girince hesaplanır"}</em></div>
       </section>
 
+      {(perf.top || perf.avgTl !== null) && (
+        <section className="sv-perf" aria-label="Aylık paket performansı">
+          <p className="sv-perf__head"><Svg d="M3 17l6-6 4 4 8-8M14 7h7v7" />Aylık paket performansı <span>{perf.month}</span></p>
+          <div className="sv-perf__grid">
+            <div><small>En çok tercih edilen</small><strong>{perf.top?.name ?? "—"}</strong>{perf.top && <em>Bu ay {perf.top.count} randevu</em>}</div>
+            <div><small>Ortalama randevu tutarı</small><strong>{perf.avgTl !== null ? TL(perf.avgTl) : "—"}</strong>
+              {perf.avgTl !== null && perf.prevAvgTl ? <em className={perf.avgTl >= perf.prevAvgTl ? "" : "is-down"}>Geçen aya göre {perf.avgTl >= perf.prevAvgTl ? "+" : "−"}%{Math.abs(Math.round(((perf.avgTl - perf.prevAvgTl) / perf.prevAvgTl) * 100))}</em> : null}</div>
+          </div>
+        </section>
+      )}
+
       <section className="cr-tool">
         <div className="cr-tool__row">
           <div className="cr-search">
@@ -106,6 +118,8 @@ export function ServiceCards({ tenantId, services, isOwner, sector }: { tenantId
                 )}
               </div>
               <h2 className="sv-name">{s.name}</h2>
+              <p className="sv-mmeta">{venue ? `${s.guestCount ?? "–"} kişi` : s.durationType === "saatlik" ? dur(s.durationMin) : DURATION_LABEL[s.durationType]} • {s.priceTl > 0 ? TL(s.priceTl) : "Fiyat yok"}</p>
+              {isOwner && <button type="button" className="ap-icon-btn ap-icon-btn--box sv-medit" aria-label={`${s.name} düzenle`} onClick={() => setEditing(s)}><Svg d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" /></button>}
               {s.features.length > 0 ? (
                 <ul className="sv-feats">{s.features.map((f, i) => <li key={i}><Svg d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6" />{f}</li>)}</ul>
               ) : s.deliverables.length > 0 ? null : <p className="sv-empty">{isOwner ? "Kapsam eklenmemiş. Müşteriye neleri içerdiğini yazmak için Düzenle'ye basın." : "Kapsam bilgisi yok."}</p>}
@@ -140,12 +154,13 @@ export function ServiceCards({ tenantId, services, isOwner, sector }: { tenantId
       </div>
       {shown.length === 0 && services.length > 0 && <p className="ca-muted">Bu filtreyle eşleşen paket yok.</p>}
 
-      {editing && <ServiceDrawer key={editing === "new" ? "new" : editing.id} base={base} item={editing === "new" ? null : editing} venue={venue} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
+      {editing && <ServiceDrawer key={editing === "new" ? "new" : editing.id} base={base} item={editing === "new" ? null : editing} venue={venue}
+        onDelete={editing !== "new" ? () => { const it = editing; setEditing(null); remove(it); } : undefined} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
     </div>
   );
 }
 
-function ServiceDrawer({ base, item, venue, onClose, onSaved }: { base: string; item: ServiceItem | null; venue: boolean; onClose: () => void; onSaved: () => void }) {
+function ServiceDrawer({ base, item, venue, onClose, onSaved, onDelete }: { base: string; item: ServiceItem | null; venue: boolean; onClose: () => void; onSaved: () => void; onDelete?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [price, setPrice] = useState(String(item?.priceTl ?? ""));
@@ -255,6 +270,12 @@ function ServiceDrawer({ base, item, venue, onClose, onSaved }: { base: string; 
             </section>
             {error && <p role="alert" className="ap-error">{error}</p>}
           </form>
+          {item && onDelete && (
+            <div className="dr-extra">
+              <span><strong>Paketi kaldır</strong><small>Geçmiş randevular korunur. Yalnızca satıştan kaldırmak için "Satışta" seçeneğini kapatın.</small></span>
+              <button type="button" className="btn btn--ghost btn--sm dr-extra__del" onClick={onDelete}>Sil</button>
+            </div>
+          )}
           <footer className="dr-foot">
             <span className="dr-foot__sum">{p > 0 ? TL(p) : ""}</span>
             <button type="button" className="btn btn--ghost" onClick={onClose}>İptal</button>

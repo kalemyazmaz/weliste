@@ -2536,3 +2536,95 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
 .cd-team__text { display: grid; flex: 1; min-width: 0; }
 .cd-team__text strong, .cd-team__text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cd-team__text small { color: var(--muted); font-size: .8rem; }
+
+/* ===== Mobil düzen 2. tur (2026-12-02): randevu çipleri, gün başlığı, sade personel/hizmet satırları ===== */
+.ap-mstaff, .ap-mday, .ap-ftoggle, .ap-row__end, .ap-row__mmeta, .sf-mmeta, .sf-medit, .sv-mmeta, .sv-medit { display: none; }
+.dr-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 24px 16px; padding: 14px 16px; border-radius: 14px; background: var(--subtle); }
+.dr-extra > span { display: grid; flex: 1 1 200px; gap: 2px; }
+.dr-extra small { color: var(--muted); font-size: .8rem; }
+.dr-extra__del { color: var(--err) !important; border-color: color-mix(in srgb, var(--err) 35%, var(--line)) !important; }
+.sv-perf { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); }
+.sv-perf__head { display: flex; align-items: center; gap: 8px; margin: 0; padding-bottom: 10px; border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.sv-perf__head svg { color: var(--teal-ink); }
+.sv-perf__head span { margin-left: auto; color: var(--teal-ink); letter-spacing: 0; text-transform: capitalize; }
+.sv-perf__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sv-perf__grid > div { display: grid; gap: 2px; min-width: 0; }
+.sv-perf__grid > div + div { padding-left: 16px; border-left: 1px solid var(--hairline); }
+.sv-perf__grid small { color: var(--muted); font-size: .8rem; }
+.sv-perf__grid strong { overflow: hidden; font-size: 1.15rem; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sv-perf__grid em { color: var(--teal-ink); font-size: .8rem; font-style: normal; font-weight: 700; }
+.sv-perf__grid em.is-down { color: var(--warn); }
+
+@media (max-width: 899px) {
+  /* Randevular: personel çipleri, filtre düğmesi, gün başlığı */
+  .ap-mstaff { display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 4px; }
+  .ap-mstaff button { flex: none; display: grid; justify-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: .78rem; cursor: pointer; }
+  .ap-mstaff i { display: grid; place-items: center; width: 48px; height: 48px; border: 2px solid transparent; border-radius: 999px; background: #0E3A47; color: #fff; font-size: .85rem; font-style: normal; font-weight: 800; }
+  .ap-mstaff button:first-child i { background: var(--subtle); color: var(--text); }
+  .ap-mstaff button[aria-pressed="true"] { color: var(--text); font-weight: 800; }
+  .ap-mstaff button[aria-pressed="true"] i { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+  .ap-mstaff button:focus-visible i { box-shadow: var(--focus); }
+  .ap-tool__filters select[aria-label="Personel"] { display: none; }
+  .ap-tool > .ap-tool__row:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .ap-tool > .ap-tool__row:first-child .ap-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ap-tool > .ap-tool__row:first-child .ap-tab { justify-content: center; padding: 0 6px; }
+  .ap-ftoggle { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-weight: 700; font-size: .85rem; cursor: pointer; }
+  .ap-ftoggle[aria-expanded="true"] { background: #0E3A47; color: #fff; border-color: #0E3A47; }
+  .ap-tool .ap-tool__filters { display: none; grid-column: 1 / -1; }
+  .ap-tool.is-open .ap-tool__filters { display: flex; }
+  .ap-tool.is-gun > .ap-tool__row:nth-child(2) { display: none; }
+  .ap-tool.is-gun.is-open > .ap-tool__row:nth-child(2) { display: flex; }
+  .ap-tool.is-gun.is-open > .ap-tool__row:nth-child(2) .ap-bar__nav { display: none; }
+  .ap-mday { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .ap-mday > div { display: grid; gap: 2px; }
+  .ap-mday strong { font-size: 1.3rem; letter-spacing: -0.01em; text-transform: capitalize; }
+  .ap-mday span { color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
+  .ap-mday button { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 14px; background: #0E3A47; color: #fff; font-size: 1.6rem; line-height: 1; cursor: pointer; }
+  .ap-mday button:focus-visible { outline: none; box-shadow: var(--focus); }
+}
+
+@media (max-width: 640px) {
+  .ap-row__dur, .ap-row__meta { display: none; }
+  .ap-row__end, .ap-row__mmeta { display: block; }
+  .ap-row__end { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
+  .ap-panel { padding: 0 12px; }
+  .ap-row { padding: 14px 0; }
+  .ap-row__time strong { font-size: 1.15rem; }
+  .ap-row__body strong { font-size: 1.02rem; }
+
+  /* Müşteriler: çip sekmeler, sade araç satırı, satıra dokununca detay */
+  .cr .cr-tool .ap-tabs, .cr .cr-tool select { display: none; }
+  .cr .cr-tool { padding: 0; border: 0; background: none; box-shadow: none; }
+  .cr .cr-search .ap-input { background: var(--surface); border-color: var(--line); }
+  .cr .cr-tabs { gap: 8px; border: 0; }
+  .cr .cr-tabs__btn { padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: .85rem; }
+  .cr .cr-tabs__btn[aria-pressed="true"] { border-color: #0E3A47; background: #0E3A47; color: #fff; }
+  .cr .cr-row { position: relative; grid-template-columns: 44px minmax(0, 1fr) auto 12px; }
+  .cr .cr-row::after { content: "›"; grid-column: 4; grid-row: 1 / span 3; align-self: center; color: var(--muted); font-size: 1.4rem; }
+  .cr .cr-row .cr-name::after { content: ""; position: absolute; inset: 0; }
+  .cr .cr-acts__row { display: none; }
+
+  /* Personel: ad, rol, randevu sayısı, anahtar ve kalem */
+  .sf .cr-kpis { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .sf .cr-kpi { flex: 0 0 42%; }
+  .sf-dmeta, .sf-earn, .sf-dedit, .sf-del, .sf .cr-acts > .cr-chip, .sf .sf-tr > .cr-money { display: none !important; }
+  .sf-mmeta { display: block; }
+  .sf .sf-tr { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .sf .sf-tr > .cr-acts { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+  .sf-medit { display: grid; }
+
+  /* Hizmetler: tek satır (ad, süre • fiyat, satış anahtarı, kalem) */
+  .sv .cr-kpis { display: none; }
+  .sv-perf__grid strong { font-size: 1.05rem; }
+  .sv-card { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px 12px; }
+  .sv-tags, .sv-foot, .sv-deliv { display: none !important; }
+  .sv-name { grid-column: 1; grid-row: 1; }
+  .sv-mmeta { display: block; grid-column: 1; grid-row: 2; margin: 0; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
+  .sv-card .sv-switch { grid-column: 2; grid-row: 1 / span 2; }
+  .sv-medit { display: grid; grid-column: 3; grid-row: 1 / span 2; }
+}
+@media (max-width: 520px) { .dr-extra { margin: 0 16px 14px; } }
+@media (max-width: 640px) {
+  .cr .cr-row .cr-who__text { grid-column: 2 / span 2; }
+  .cr .cr-row .cr-acts { grid-row: 2 / span 2; align-self: center; }
+}

@@ -2188,6 +2188,26 @@ test("pay account: Turkish IBAN with mod-97 check, holder required, owner-only s
   assert.ok(audits.some((x) => x.action === "profile.pay_account" && !JSON.stringify(x).includes("0519786457")), "denetim kaydında IBAN'ın tamamı yok");
 });
 
+test("service performance: most booked service this month and average booked price vs last month", async () => {
+  const { servicePerformance } = await import("../src/lib/service-performance");
+  await seedTenant(db, "perf-1", "Performans Stüdyo");
+  await withTenant(db, "perf-1", async (tx) => {
+    await tx.query("INSERT INTO services (id, tenant_id, name, price_tl, duration_min) VALUES ('pf-s1', 'perf-1', 'Dış Çekim', 1000, 60), ('pf-s2', 'perf-1', 'Klip', 3000, 60)");
+    const ins = (id: string, svc: string, name: string, at: string, status = "onaylandi", price: number | null = null) => tx.query(
+      "INSERT INTO appointments (id, tenant_id, service_id, service_name, customer_name, customer_phone, starts_at, ends_at, status, service_price_tl) VALUES ($1, 'perf-1', $2, $3, 'Müşteri', '905550000000', $4, $4::timestamptz + interval '1 hour', $5, $6)",
+      [id, svc, name, at, status, price]);
+    await ins("pf-a1", "pf-s1", "Dış Çekim", "2026-12-03T10:00:00+03:00");
+    await ins("pf-a2", "pf-s1", "Dış Çekim", "2026-12-04T10:00:00+03:00");
+    await ins("pf-a3", "pf-s2", "Klip", "2026-12-05T10:00:00+03:00");
+    await ins("pf-a4", "pf-s2", "Klip", "2026-12-06T10:00:00+03:00", "iptal");
+    await ins("pf-a5", "pf-s1", "Dış Çekim", "2026-11-10T10:00:00+03:00", "tamamlandi", 500);
+  });
+  const p = await servicePerformance(db, "perf-1", new Date("2026-12-15T12:00:00+03:00"));
+  assert.deepEqual(p.top, { name: "Dış Çekim", count: 2 }, "iptal sayılmaz");
+  assert.equal(p.avgTl, Math.round((1000 + 1000 + 3000) / 3));
+  assert.equal(p.prevAvgTl, 500, "randevudaki fiyat önceliklidir");
+});
+
 async function main() {
   await setup();
   let failed = 0;

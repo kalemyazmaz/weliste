@@ -44,7 +44,7 @@ interface Props {
   rangeTo: string;
   items: CalAppt[];
   services: Array<{ id: string; name: string; durationMin: number; priceTl: number }>;
-  staff: Array<{ id: string; name: string }>;
+  staff: Array<{ id: string; name: string; color?: string }>;
   products: Array<{ id: string; name: string; priceTl: number }> | null;
   customers: Array<{ phone: string; name: string }>;
   dayHours: Array<{ open: number; close: number } | null>;
@@ -162,6 +162,7 @@ export function AppointmentCalendar(p: Props) {
   const [staffFilter, setStaffFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<"" | Status>("");
   const [serviceFilter, setServiceFilter] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState<{ date: string; time?: string } | null>(p.initialPhone || p.initialName ? { date: p.day } : null);
   // Mobil "+" menüsünden gelen "yeni randevu" isteği (adres: ?yeni=1&n=…).
@@ -272,13 +273,28 @@ export function AppointmentCalendar(p: Props) {
         </ul>
       </nav>
 
-      <div className="ap-tool">
+      {/* Mobil: personel çipleri (Stitch "Mobil Randevular & Takvim"). */}
+      {p.staffFilter && p.staff.length > 0 && (
+        <div className="ap-mstaff" role="group" aria-label="Personele göre süz">
+          <button type="button" aria-pressed={staffFilter === ""} onClick={() => setStaffFilter("")}><i aria-hidden="true">{p.staff.length}</i><span>Tümü</span></button>
+          {p.staff.map((x) => (
+            <button key={x.id} type="button" aria-pressed={staffFilter === x.id} onClick={() => setStaffFilter(staffFilter === x.id ? "" : x.id)}>
+              <i aria-hidden="true" style={x.color ? { background: x.color } : undefined}>{x.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toLocaleUpperCase("tr-TR")}</i><span>{x.name.split(" ")[0]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className={`ap-tool${p.view === "gun" ? " is-gun" : ""}${filtersOpen ? " is-open" : ""}`}>
         <div className="ap-tool__row">
           <div className="ap-tabs" role="tablist" aria-label="Görünüm">
             {(["ay", "hafta", "gun", "liste"] as View[]).map((v) => (
               <Link key={v} role="tab" aria-selected={p.view === v} className="ap-tab" href={href(v, p.day)}>{{ gun: "Gün", hafta: "Hafta", ay: "Ay", liste: "Liste" }[v]}</Link>
             ))}
           </div>
+          <button type="button" className="ap-ftoggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>
+            Filtre{(serviceFilter ? 1 : 0) + (statusFilter ? 1 : 0) > 0 ? ` (${(serviceFilter ? 1 : 0) + (statusFilter ? 1 : 0)})` : ""}
+          </button>
           <div className="ap-tool__filters">
             <select className="ap-input ap-pill" value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)} aria-label="Hizmet">
               <option value="">Tüm hizmetler ({serviceNames.length})</option>
@@ -309,6 +325,13 @@ export function AppointmentCalendar(p: Props) {
           </div>
         </div>
       </div>
+
+      {p.view === "gun" && (
+        <div className="ap-mday">
+          <div><strong>{F_LONG.format(noon(p.day)).replace(/^(\d+ \S+) (\S+)$/, "$1, $2")}</strong><span>{(() => { const h = p.dayHours[weekday(p.day)]; return h ? `${hhmm(h.open)} – ${hhmm(h.close)}` : "Kapalı"; })()}</span></div>
+          {p.day >= p.today && <button type="button" onClick={() => newAt(p.day)} aria-label="Bu güne randevu ekle">+</button>}
+        </div>
+      )}
 
       <div className="ap-layout ap-layout--side">
       <div className="ap-layout__main">
@@ -385,10 +408,11 @@ function Row({ a, onOpen }: { a: CalAppt; onOpen: (id: string) => void }) {
   return (
     <li>
       <button type="button" className={`ap-row ap-row--${a.status}${a.readOnly ? " is-ro" : ""}`} style={staffStyle(a)} onClick={() => onOpen(a.id)}>
-        <span className="ap-row__time"><strong>{CLOCK.format(new Date(a.startsAt))}</strong><span>{minutes(a)} dk</span></span>
+        <span className="ap-row__time"><strong>{CLOCK.format(new Date(a.startsAt))}</strong><span className="ap-row__dur">{minutes(a)} dk</span><span className="ap-row__end">{CLOCK.format(new Date(a.endsAt))}</span></span>
         <span className="ap-row__body">
           <strong>{a.customerName}</strong>
-          <span>{[a.serviceName, a.staffName, a.items.length ? `${a.items.reduce((s, i) => s + i.qty, 0)} ürün` : null].filter(Boolean).join(" · ")}</span>
+          <span className="ap-row__meta">{[a.serviceName, a.staffName, a.items.length ? `${a.items.reduce((s, i) => s + i.qty, 0)} ürün` : null].filter(Boolean).join(" · ")}</span>
+          <span className="ap-row__mmeta">{[a.staffName, a.serviceName].filter(Boolean).join(" • ")}</span>
         </span>
         <span className="ap-row__money">
           <strong>{TL(a.totalTl)}</strong>

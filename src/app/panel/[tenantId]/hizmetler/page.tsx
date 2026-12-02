@@ -1,3 +1,4 @@
+import { servicePerformance } from "@/lib/service-performance";
 import { getModules } from "@/lib/modules";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -28,6 +29,7 @@ export default async function ServicesPage({ params }: { params: Promise<{ tenan
   if (!tenant || !tenant.sector) notFound();
   const services = await listServices(db, tenantId);
   const products = await listProducts(db, tenantId);
+  const perf = await servicePerformance(db, tenantId);
 
   return (
     <PanelShell
@@ -41,7 +43,7 @@ export default async function ServicesPage({ params }: { params: Promise<{ tenan
       title="Hizmetler"
       hideTitle
     >
-      <ServiceCards tenantId={tenantId} services={services} isOwner={role === "owner"} sector={tenant.sector} />
+      <ServiceCards tenantId={tenantId} services={services} isOwner={role === "owner"} sector={tenant.sector} perf={perf} />
       {modules.products && <section className="ks-card sv-products">
         <header className="ks-card__head"><div><p className="ap-eyebrow"><i aria-hidden="true" />Satış artırıcı ek ürünler</p><h2>Ek ürünler ve opsiyonlar</h2><p>Randevuya veya satışa tek tıkla eklenebilen ürünler.</p></div></header>
         <ProductCards tenantId={tenantId} products={products} isOwner={role === "owner"} />

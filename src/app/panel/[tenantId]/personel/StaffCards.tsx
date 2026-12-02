@@ -108,7 +108,7 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
               <div key={s.id} className={`sf-tr cr-row${isOwner ? "" : " is-basic"}${s.active ? "" : " is-off"}`} role="row">
                 <div className="cr-who" role="cell">
                   <span className="sf-av sf-av--lg" aria-hidden="true" style={s.color ? { background: s.color } : undefined}>{initials(s.name)}</span>
-                  <span className="cr-who__text"><strong>{s.name}</strong><small>{s.role || "Personel"}{email ? ` · ${email}` : " · Hesap bağlı değil"}</small></span>
+                  <span className="cr-who__text"><strong>{s.name}</strong><small className="sf-dmeta">{s.role || "Personel"}{email ? ` · ${email}` : " · Hesap bağlı değil"}</small><small className="sf-mmeta">{s.role || "Personel"} • {s.monthTotal} randevu bu ay</small></span>
                 </div>
                 <div role="cell"><span className={`cr-chip cr-chip--${m.tone}`}>{payroll || isOwner ? m.label : "—"}</span></div>
                 <div role="cell" className="cr-money">
@@ -126,9 +126,10 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
                   {isOwner && (
                     <span className="cr-acts__row">
                       <label className="sv-switch" title={s.active ? "Aktif" : "Pasif"}><input type="checkbox" checked={s.active} onChange={() => run(api(`${base}/${s.id}`, "PATCH", { active: !s.active }))} aria-label={`${s.name} aktif`} /><span aria-hidden="true" /></label>
-                      {payroll && <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEarn(s)}>Hakediş</button>}
-                      <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(s)}>Düzenle</button>
-                      <button type="button" className="ap-icon-btn ap-icon-btn--box" aria-label={`${s.name} sil`} onClick={() => { if (window.confirm(`${s.name} silinsin mi?`)) run(api(`${base}/${s.id}`, "DELETE", {})); }}><Svg d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></button>
+                      {payroll && <button type="button" className="btn btn--ghost btn--sm sf-earn" onClick={() => setEarn(s)}>Hakediş</button>}
+                      <button type="button" className="btn btn--ghost btn--sm sf-dedit" onClick={() => setEditing(s)}>Düzenle</button>
+                      <button type="button" className="ap-icon-btn ap-icon-btn--box sf-medit" aria-label={`${s.name} düzenle`} onClick={() => setEditing(s)}><Svg d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" /></button>
+                      <button type="button" className="ap-icon-btn ap-icon-btn--box sf-del" aria-label={`${s.name} sil`} onClick={() => { if (window.confirm(`${s.name} silinsin mi?`)) run(api(`${base}/${s.id}`, "DELETE", {})); }}><Svg d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></button>
                     </span>
                   )}
                 </div>
@@ -139,12 +140,14 @@ export function StaffCards({ tenantId, staff, summary, members, isOwner, payroll
       )}
 
       {earn && <EarningsDrawer tenantId={tenantId} staffId={earn.id} name={earn.name} onClose={() => { setEarn(null); router.refresh(); }} />}
-      {editing && <StaffDrawer key={editing === "new" ? "new" : editing.id} base={base} item={editing === "new" ? null : editing} members={members} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
+      {editing && <StaffDrawer key={editing === "new" ? "new" : editing.id} base={base} item={editing === "new" ? null : editing} members={members}
+        onEarnings={editing !== "new" && payroll ? () => { const it = editing; setEditing(null); setEarn(it); } : undefined}
+        onDelete={editing !== "new" ? () => { const it = editing; if (window.confirm(`${it.name} silinsin mi?`)) { setEditing(null); run(api(`${base}/${it.id}`, "DELETE", {})); } } : undefined} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
     </div>
   );
 }
 
-function StaffDrawer({ base, item, members, onClose, onSaved }: { base: string; item: StaffOverviewRow | null; members: Member[]; onClose: () => void; onSaved: () => void }) {
+function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDelete }: { base: string; item: StaffOverviewRow | null; members: Member[]; onClose: () => void; onSaved: () => void; onEarnings?: () => void; onDelete?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [color, setColor] = useState(item?.color ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -208,6 +211,13 @@ function StaffDrawer({ base, item, members, onClose, onSaved }: { base: string; 
             </section>
             {error && <p role="alert" className="ap-error">{error}</p>}
           </form>
+          {item && (onEarnings || onDelete) && (
+            <div className="dr-extra">
+              <span><strong>Personel durumu</strong><small>Hakediş ve ödemeleri görün ya da kaydı kaldırın.</small></span>
+              {onEarnings && <button type="button" className="btn btn--ghost btn--sm" onClick={onEarnings}>Hakediş</button>}
+              {onDelete && <button type="button" className="btn btn--ghost btn--sm dr-extra__del" onClick={onDelete}>Sil</button>}
+            </div>
+          )}
           <footer className="dr-foot">
             <span className="dr-foot__sum" />
             <button type="button" className="btn btn--ghost" onClick={onClose}>İptal</button>
