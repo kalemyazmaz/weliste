@@ -2628,3 +2628,29 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
   .cr .cr-row .cr-who__text { grid-column: 2 / span 2; }
   .cr .cr-row .cr-acts { grid-row: 2 / span 2; align-self: center; }
 }
+
+/* Mobil sadeleştirme: üst çubukta sayfa adı, büyük başlık yalnızca ekran okuyucuya; hatırlatmalar katlanır (2026-12-02) */
+.pn-mtitle { overflow: hidden; font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
+.rm-toggle { display: none; }
+@media (max-width: 640px) {
+  .pn-main > .ap > .ap-head .ap-head__text, .pn-main .cr > .ap-head .ap-head__text, .pn-main .ks > .ap-head .ap-head__text,
+  .pn-main .sf > .ap-head .ap-head__text, .pn-main .sv > .ap-head .ap-head__text, .pn-main .rp-top .ap-head__text {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .pn-main > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ap-head__actions .btn { min-height: 44px; }
+  .rm-title { display: none; }
+  .rm-toggle { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); color: var(--text); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+  .rm-toggle b { display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--gold-100); color: var(--warn); font-size: .8rem; }
+  .rm-toggle i { margin-left: auto; color: var(--muted); font-style: normal; font-size: 1.3rem; transition: transform .15s; }
+  .rm-toggle[aria-expanded="true"] i { transform: rotate(90deg); }
+  .rm-toggle:focus-visible { outline: none; box-shadow: var(--focus); }
+  .rm:not(.is-open) > ul, .rm:not(.is-open) > p { display: none !important; }
+  .ap > .ap-head, .ks > .ap-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ks-card__head > *, .ks-main, .ks-side, .ks-card { min-width: 0; max-width: 100%; }
+  .ks-card__head .ap-tabs { width: 100%; }
+  .ks-card { grid-template-columns: minmax(0, 1fr); }
+  .ks-card > * { min-width: 0; }
+  .ks-filters > input { flex: 1 1 100%; min-width: 0; }
+  .ks-filters > select { flex: 1 1 0; min-width: 0; }
+}

@@ -12,6 +12,7 @@ export function ReminderList({ tenantId, items }: { tenantId: string; items: Ite
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
   async function mark(id: string, status: "sent" | "cancelled") {
     setBusy(true);
@@ -27,8 +28,14 @@ export function ReminderList({ tenantId, items }: { tenantId: string; items: Ite
   }
 
   return (
-    <section style={{ display: "grid", gap: 10 }}>
-      <h2 style={{ margin: 0, fontSize: "1.1rem" }}>Hatırlatmalar ({items.length})</h2>
+    <section className={`rm${open ? " is-open" : ""}`} style={{ display: "grid", gap: 10 }}>
+      <h2 style={{ margin: 0, fontSize: "1.1rem" }}>
+        <span className="rm-title">Hatırlatmalar ({items.length})</span>
+        {/* Mobilde liste kapalı başlar; başlığa dokununca açılır. */}
+        <button type="button" className="rm-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <span>Hatırlatmalar</span><b>{items.length}</b><i aria-hidden="true">›</i>
+        </button>
+      </h2>
       {items.length === 0 ? (
         <p style={{ color: "var(--muted)", margin: 0 }}>Önümüzdeki 24 saat için bekleyen hatırlatma yok.</p>
       ) : (

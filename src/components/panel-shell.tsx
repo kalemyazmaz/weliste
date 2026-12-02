@@ -15,6 +15,11 @@ import { activeAnnouncements } from "@/lib/admin-content";
 import { permsFor } from "@/lib/staff-perms";
 
 const APP_VERSION = "1.0";
+// Mobil üst çubukta gösterilen kısa sayfa adları.
+const MOBILE_TITLE: Partial<Record<string, string>> = {
+  randevular: "Takvim", musteriler: "Müşterilerim", hizmetler: "Hizmetler & Paketler", personel: "Personel", kasa: "Kasa & Finans",
+  raporlar: "Raporlar", ayarlar: "Ayarlar", "isletme-profili": "İşletme profili", destek: "Destek",
+};
 
 type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar" | "albumler" | "destek";
 
@@ -140,7 +145,10 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
       <div className="pn-content">
         <header className="pn-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-            <Link className="brand pn-m-only" href="/randevu"><BrandMark size={24} />Weliste</Link>
+            {/* Mobil üst çubuk: Özet'te marka, diğer sayfalarda sayfa adı (Stitch mobil ekranları). */}
+            {current === "ozet"
+              ? <Link className="brand pn-m-only" href="/randevu"><BrandMark size={24} />Weliste</Link>
+              : <span className="pn-mtitle pn-m-only">{MOBILE_TITLE[current] ?? title}</span>}
             <nav className="pn-crumb" aria-label="Konum">
               <Link href={`/panel/${tenantId}`}>{tenantName}</Link>
               <span aria-hidden="true">/</span>
