@@ -102,7 +102,7 @@ export function PhotoField({ value, onChange, disabled }: { value: string | null
     <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       {value ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={value} alt="Profil fotoğrafı" width={72} height={72} style={{ width: 72, height: 72, borderRadius: "50%", objectFit: "cover", border: "1px solid var(--line)" }} />
+        <img src={value} alt="Profil fotoğrafı" width={72} height={72} style={{ width: 72, height: 72, borderRadius: "50%", objectFit: "cover", objectPosition: "center 22%", border: "1px solid var(--line)" }} />
       ) : (
         <div aria-hidden="true" style={{ width: 72, height: 72, borderRadius: "50%", display: "grid", placeItems: "center", background: "var(--subtle)", color: "var(--muted)", fontSize: 24 }}>+</div>
       )}
