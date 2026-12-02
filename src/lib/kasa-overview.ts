@@ -5,7 +5,7 @@ import { Db, withTenant } from "./db";
 
 export interface KasaOverview {
   balance: { total: number; nakit: number; kart: number; havale: number };
-  month: { income: number; expense: number; prevIncome: number; prevExpense: number; incomeCount: number; depositCount: number };
+  month: { income: number; expense: number; prevIncome: number; prevExpense: number; incomeCount: number; depositCount: number; expenseCount: number };
   months: Array<{ key: string; label: string; income: number; expense: number }>;
   upcoming: Array<{ kind: "randevu" | "satis"; name: string; title: string; date: string; balance: number; phone: string }>;
   upcomingTotal: number;
@@ -58,12 +58,12 @@ export async function getKasaOverview(db: Db, tenantId: string, now = new Date()
     const byMethod = { nakit: 0, kart: 0, havale: 0 } as Record<string, number>;
     for (const r of bal.rows) byMethod[r.method] = round(Number(r.net));
     const months = keys.map((k) => ({ key: k, label: LBL.format(new Date(`${k}-15T12:00:00Z`)), income: 0, expense: 0 }));
-    let incomeCount = 0, depositCount = 0;
+    let incomeCount = 0, depositCount = 0, expenseCount = 0;
     for (const r of monthly.rows) {
       const slot = months.find((x) => x.key === r.m);
       if (!slot) continue;
       if (r.kind === "gelir") { slot.income = round(Number(r.total)); if (r.m === cur) { incomeCount = r.n; depositCount = r.deposits; } }
-      else slot.expense = round(Number(r.total));
+      else { slot.expense = round(Number(r.total)); if (r.m === cur) expenseCount = r.n; }
     }
     const upcoming = up.rows
       .map((x) => ({ kind: x.kind as "randevu" | "satis", name: String(x.name), title: String(x.title), date: new Date(x.at as string).toISOString(), balance: round(Number(x.bal)), phone: String(x.phone) }))
@@ -72,7 +72,7 @@ export async function getKasaOverview(db: Db, tenantId: string, now = new Date()
     const curM = months[5], prevM = months[4];
     return {
       balance: { total: round(byMethod.nakit + byMethod.kart + byMethod.havale), nakit: byMethod.nakit, kart: byMethod.kart, havale: byMethod.havale },
-      month: { income: curM.income, expense: curM.expense, prevIncome: prevM.income, prevExpense: prevM.expense, incomeCount, depositCount },
+      month: { income: curM.income, expense: curM.expense, prevIncome: prevM.income, prevExpense: prevM.expense, incomeCount, depositCount, expenseCount },
       months,
       upcoming: upcoming.slice(0, 6),
       upcomingTotal: round(upcoming.reduce((s, x) => s + x.balance, 0)),

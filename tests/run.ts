@@ -2208,6 +2208,21 @@ test("service performance: most booked service this month and average booked pri
   assert.equal(p.prevAvgTl, 500, "randevudaki fiyat önceliklidir");
 });
 
+test("ledger: a single day can be listed and the week strip gets daily totals", async () => {
+  const { listLedger, addLedgerEntry, ledgerWeek } = await import("../src/lib/ledger");
+  await seedTenant(db, "lw-1", "Hafta Kasa");
+  await addLedgerEntry(db, "lw-1", { kind: "gelir", items: [{ name: "Çekim", amountTl: 1000 }], method: "nakit", occurredAt: "2026-11-30" }, "o");
+  await addLedgerEntry(db, "lw-1", { kind: "gider", items: [{ name: "Kira", amountTl: 400 }], method: "havale", occurredAt: "2026-12-02" }, "o");
+  const d1 = await listLedger(db, "lw-1", { gun: "2026-11-30" });
+  assert.deepEqual(d1.entries.map((e) => e.category), ["Çekim"], "yalnızca seçilen gün");
+  assert.equal((await listLedger(db, "lw-1", { gun: "2026-12-01" })).entries.length, 0);
+  assert.equal((await listLedger(db, "lw-1", { gun: "bozuk", donem: "tumu" })).entries.length, 2, "geçersiz gün yok sayılır");
+  const w = await ledgerWeek(db, "lw-1", "2026-12-02");
+  assert.equal(w.length, 7);
+  assert.equal(w[0].day, "2026-11-30", "hafta pazartesi başlar");
+  assert.deepEqual([w[0].income, w[2].expense, w[1].income], [1000, 400, 0]);
+});
+
 async function main() {
   await setup();
   let failed = 0;

@@ -17,17 +17,24 @@ const DONEMLER = [["bugun", "Bugün"], ["hafta", "Bu hafta"], ["ay", "Bu ay"], [
 const TL0 = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 const D = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Istanbul" });
 const DS = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", timeZone: "Europe/Istanbul" });
+const HM = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
+const WD = new Intl.DateTimeFormat("tr-TR", { weekday: "short", timeZone: "Europe/Istanbul" });
+const MONTH_F = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "Europe/Istanbul" });
+const DAYKEY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" });
 const METHOD: Record<string, string> = { nakit: "Nakit kasa", kart: "Kart / POS", havale: "Havale / EFT" };
 const short = (n: number) => (Math.abs(n) >= 1000 ? `₺${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format(n / 1000)}k` : `₺${Math.round(n)}`);
 const pct = (cur: number, prev: number) => (prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null);
 
 const CAT_COLORS = ["#0E3A47", "#C89454", "#1F8F78", "#9AA5A8"];
 
-export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, staff, services, products, customers, personel, isOwner, maskPhones }: {
+export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, staff, services, products, customers, personel, isOwner, maskPhones, gun, today, week }: {
   tenantId: string; view: LedgerView; overview: KasaOverview; sekme: string; donem: string; kategori: string; q: string; staff: Array<{ id: string; name: string }>;
   services: Array<{ id: string; name: string; priceTl: number }>; products: Array<{ id: string; name: string; priceTl: number }>;
   customers: Array<{ phone: string; name: string }>; personel: string; isOwner: boolean; maskPhones: boolean;
+  gun: string; today: string; week: Array<{ day: string; income: number; expense: number }>;
 }) {
+  const [showAll, setShowAll] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
@@ -68,25 +75,50 @@ export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, 
         </div>
       </header>
 
+      {/* Mobil: ay başlığı ve gün şeridi (Stitch "Mobil Kasa & Finans"); güne dokununca o günün hareketleri listelenir. */}
+      <div className="ks-mhead">
+        <strong>{MONTH_F.format(new Date(`${gun || today}T12:00:00+03:00`))}</strong>
+        <button type="button" className={`ks-today${!gun || gun === today ? " is-on" : ""}`} onClick={() => go({ gun: "", donem: "bugun" })}><i aria-hidden="true" />Bugün, {DS.format(new Date(`${today}T12:00:00+03:00`))}</button>
+      </div>
+      <ol className="ks-mweek" aria-label="Gün seç">
+        {week.map((w) => {
+          const on = (gun || (donem === "bugun" ? today : "")) === w.day;
+          return (
+            <li key={w.day}>
+              <button type="button" aria-pressed={on} className={w.day === today ? "is-today" : undefined} onClick={() => go({ gun: w.day })}
+                aria-label={`${DS.format(new Date(`${w.day}T12:00:00+03:00`))}: gelir ${TL0.format(w.income)}, gider ${TL0.format(w.expense)}`}>
+                <small>{WD.format(new Date(`${w.day}T12:00:00+03:00`)).replace(".", "")}</small>
+                <b>{Number(w.day.slice(8))}</b>
+                <i aria-hidden="true" className={w.income > 0 ? "is-in" : w.expense > 0 ? "is-out" : ""} />
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+
       <section className="cr-kpis" aria-label="Kasa özeti">
         <div className="cr-kpi">
           <span className="cr-kpi__label">Toplam kasa (net)<i><Svg d="M3 21h18M5 21V10M19 21V10M12 3 3 8h18zM9 21v-6M15 21v-6" /></i></span>
           <strong className={o.balance.total < 0 ? "is-due" : ""}>{TL0.format(o.balance.total)}</strong>
+          <em className="ks-mnote">Nakit, kart ve havale</em>
           <dl className="ks-split">{(["nakit", "kart", "havale"] as const).map((k) => <div key={k}><dt>{METHOD[k]}</dt><dd>{TL0.format(o.balance[k])}</dd></div>)}</dl>
         </div>
         <div className="cr-kpi">
           <span className="cr-kpi__label">Bu ayki gelir{inc !== null && <b className={`ks-delta ${inc >= 0 ? "is-up" : "is-down"}`}>{inc >= 0 ? "↑" : "↓"} %{Math.abs(inc)}</b>}</span>
           <strong className="ks-in">{TL0.format(o.month.income)}</strong>
+          <em className="ks-mnote is-in">{o.month.incomeCount} tahsilat</em>
           <em className="ks-foot">{o.month.incomeCount} tahsilat{o.month.depositCount ? `, ${o.month.depositCount} randevu ödemesi` : ""}</em>
         </div>
         <div className="cr-kpi">
           <span className="cr-kpi__label">Bu ayki gider{exp !== null && <b className={`ks-delta ${exp <= 0 ? "is-up" : "is-down"}`}>{exp >= 0 ? "↑" : "↓"} %{Math.abs(exp)} geçen aya göre</b>}</span>
           <strong className="ks-out">{TL0.format(o.month.expense)}</strong>
+          <em className="ks-mnote is-out">{o.month.expenseCount} harcama</em>
           <em className="ks-foot">{o.expenseCats.slice(0, 3).map((c) => c.category).join(", ") || "Bu ay gider yok"}</em>
         </div>
         <div className="cr-kpi">
           <span className="cr-kpi__label">Net kâr{margin !== null && <b className="ks-delta is-neutral">%{margin} marj</b>}</span>
           <strong className={net < 0 ? "is-due" : ""}>{TL0.format(net)}</strong>
+          <em className="ks-mnote">{margin === null ? "Bu ay gelir yok" : `%${margin} marj`}</em>
           <em className="ks-foot">Bekleyen tahsilat (15 gün): <b>{TL0.format(o.upcomingTotal)}</b></em>
         </div>
       </section>
@@ -94,6 +126,12 @@ export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, 
       <div className="ks-mact">
         <button type="button" className="btn btn--primary" onClick={() => setAdding("gelir")}><Svg d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v8M8 12h8" />Tahsilat yap</button>
         <button type="button" className="btn btn--ghost" onClick={() => setAdding("gider")}><Svg d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12h8" />Gider ekle</button>
+      </div>
+
+      <div className="ks-maccts" aria-label="Kasa bakiyeleri">
+        {(["nakit", "kart", "havale"] as const).map((k) => (
+          <div key={k}><i className={`is-${k}`} aria-hidden="true" /><small>{METHOD[k]}</small><b className={o.balance[k] < 0 ? "is-due" : ""}>{TL0.format(o.balance[k])}</b></div>
+        ))}
       </div>
 
       <div className="ks-layout">
@@ -125,9 +163,10 @@ export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, 
                 {SEKMELER.filter(([k]) => isOwner || k !== "personel").map(([k, l]) => <button key={k} role="tab" aria-selected={sekme === k} type="button" className="ap-tab" onClick={() => go({ sekme: k })}>{l}{k !== "personel" && sekme === "tumu" ? ` (${counts[k as "tumu" | "gelir" | "gider"]})` : ""}</button>)}
               </div>
             </header>
-            <div className="ks-filters">
+            <div className={`ks-filters${filtersOpen ? " is-open" : ""}`}>
+              <button type="button" className="ks-ftoggle" aria-expanded={filtersOpen} aria-label="Dönem ve kategori filtresi" onClick={() => setFiltersOpen((v) => !v)}><Svg d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4" /></button>
               <input className="ap-input" aria-label="Ara" defaultValue={q} placeholder="Kategori, açıklama veya fiş no ara… (Enter)" onKeyDown={(e) => { if (e.key === "Enter") go({ q: (e.target as HTMLInputElement).value }); }} />
-              <select className="ap-input ap-pill" aria-label="Dönem" value={donem} onChange={(e) => go({ donem: e.target.value })}>{DONEMLER.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              <select className="ap-input ap-pill" aria-label="Dönem" value={gun ? "" : donem} onChange={(e) => go({ donem: e.target.value, gun: "" })}>{gun && <option value="">{DS.format(new Date(`${gun}T12:00:00+03:00`))}</option>}{DONEMLER.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               <select className="ap-input ap-pill" aria-label="Kategori" value={kategori} onChange={(e) => go({ kategori: e.target.value })}>
                 <option value="">Tüm kategoriler</option>
                 {view.categories.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -146,14 +185,14 @@ export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, 
             {view.entries.length === 0 ? (
               <div className="cr-empty"><p>Bu filtrelerde işlem yok. Randevu ödemeleri ve tamamlanan randevular otomatik olarak gelir yazılır.</p></div>
             ) : (
-              <div className="ks-table" role="table" aria-label="Kasa hareketleri">
+              <div className={`ks-table${showAll ? " is-all" : ""}`} role="table" aria-label="Kasa hareketleri">
                 <div className="ks-tr ks-th" role="row"><span role="columnheader">Tarih</span><span role="columnheader">Açıklama</span><span role="columnheader">Yöntem</span><span role="columnheader">Tür ve kategori</span><span role="columnheader">Tutar</span></div>
                 {view.entries.map((e) => {
                   const isIn = e.kind === "gelir";
                   return (
                     <div key={e.id} className="ks-tr" role="row">
-                      <span role="cell" className="ks-date">{D.format(new Date(e.occurredAt))}<small>#{e.receiptNo}</small></span>
-                      <span role="cell" className="ks-desc"><strong>{e.description || e.category}</strong><small>{[e.staffName, e.customerPhone ? (maskPhones ? maskPhone(e.customerPhone) : `+${e.customerPhone}`) : null].filter(Boolean).join(" · ") || "—"}</small></span>
+                      <span role="cell" className="ks-date">{D.format(new Date(e.occurredAt))}<small>#{e.receiptNo}</small><small className="ks-mwhen">{DAYKEY.format(new Date(e.occurredAt)) === today ? HM.format(new Date(e.occurredAt)) : DS.format(new Date(e.occurredAt))} • {e.receiptNo}</small></span>
+                      <span role="cell" className="ks-desc"><strong>{e.description || e.category}</strong><small className="ks-mmeta">{[e.description ? e.category : null, ({ nakit: "Nakit", kart: "Kart", havale: "Havale" } as Record<string, string>)[e.method] ?? e.method, e.staffName].filter(Boolean).join(" • ")}</small><small>{[e.staffName, e.customerPhone ? (maskPhones ? maskPhone(e.customerPhone) : `+${e.customerPhone}`) : null].filter(Boolean).join(" · ") || "—"}</small></span>
                       <span role="cell"><span className="ks-method"><i aria-hidden="true" className={`is-${e.method}`} />{({ nakit: "Nakit", kart: "Kart", havale: "Havale" } as Record<string, string>)[e.method] ?? e.method}</span></span>
                       <span role="cell"><span className={`ks-cat ${isIn ? "is-in" : "is-out"}`}>{isIn ? "Gelir" : "Gider"} / {e.category}</span></span>
                       <span role="cell" className={`ks-amt ${isIn ? "ks-in" : ""}`}>{isIn ? "+" : "−"}{TRY.format(e.amountTl)}</span>
@@ -161,6 +200,9 @@ export function KasaView({ tenantId, view, overview, sekme, donem, kategori, q, 
                   );
                 })}
               </div>
+            )}
+            {view.entries.length > 5 && !showAll && (
+              <button type="button" className="ks-all" onClick={() => setShowAll(true)}>Tüm hareketleri görüntüle ({view.entries.length} işlem) →</button>
             )}
           </section>
         </div>

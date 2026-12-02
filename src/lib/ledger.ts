@@ -64,9 +64,12 @@ export interface LedgerView {
   categories: string[];
 }
 
-export async function listLedger(db: Db, tenantId: string, opts: { sekme?: Sekme; donem?: Donem; category?: string; q?: string; personelId?: string }, now = new Date()): Promise<LedgerView> {
+export async function listLedger(db: Db, tenantId: string, opts: { sekme?: Sekme; donem?: Donem; category?: string; q?: string; personelId?: string; gun?: string }, now = new Date()): Promise<LedgerView> {
   const donem = opts.donem && DONEMLER.includes(opts.donem) ? opts.donem : "bugun";
-  const from = periodStart(donem, now);
+  // Belirli bir gün (YYYY-AA-GG) verilirse dönem yerine o gün listelenir (mobil hafta şeridi).
+  const gun = opts.gun && /^\d{4}-\d{2}-\d{2}$/.test(opts.gun) && !Number.isNaN(new Date(`${opts.gun}T12:00:00${TZ}`).getTime()) ? opts.gun : null;
+  const from = gun ? new Date(`${gun}T00:00:00${TZ}`).toISOString() : periodStart(donem, now);
+  const to = gun ? new Date(new Date(`${gun}T00:00:00${TZ}`).getTime() + 86400000).toISOString() : null;
   const category = opts.category?.trim() || null;
   const q = opts.q?.trim().toLocaleLowerCase("tr-TR") || null;
   const sekme = opts.sekme ?? "tumu";
@@ -76,10 +79,11 @@ export async function listLedger(db: Db, tenantId: string, opts: { sekme?: Sekme
               e.occurred_at, e.appointment_id, e.customer_phone, e.staff_id, s.name AS staff_name
        FROM ledger_entries e LEFT JOIN staff s ON s.id = e.staff_id
        WHERE ($1::timestamptz IS NULL OR e.occurred_at >= $1)
+         AND ($4::timestamptz IS NULL OR e.occurred_at < $4)
          AND ($2::text IS NULL OR e.category = $2)
          AND ($3::text IS NULL OR lower(e.category || ' ' || e.description || ' ' || e.receipt_no || ' ' || COALESCE(s.name, '')) LIKE '%' || $3 || '%')
        ORDER BY e.occurred_at DESC LIMIT 500`,
-      [from, category, q],
+      [from, category, q, to],
     );
     const all = r.rows.map((x) => ({
       id: String(x.id),
@@ -104,6 +108,25 @@ export async function listLedger(db: Db, tenantId: string, opts: { sekme?: Sekme
       summary: { income, expense, margin: income > 0 ? (income - expense) / income : 0, net: income - expense },
       categories: cats.rows.map((c) => c.c),
     };
+  });
+}
+
+// Bir haftanın (Pazartesi başlangıç) günlük gelir/gider toplamları: mobil hafta şeridindeki noktalar için.
+export async function ledgerWeek(db: Db, tenantId: string, day: string): Promise<Array<{ day: string; income: number; expense: number }>> {
+  const base = new Date(`${day}T12:00:00${TZ}`);
+  const monday = new Date(base.getTime() - ((base.getUTCDay() + 6) % 7) * 86400000);
+  const days = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date(monday.getTime() + i * 86400000)));
+  return withTenant(db, tenantId, async (tx) => {
+    const r = await tx.query<{ d: string; kind: string; t: string }>(
+      `SELECT to_char(occurred_at AT TIME ZONE 'Europe/Istanbul', 'YYYY-MM-DD') AS d, kind, sum(amount_tl)::text AS t FROM ledger_entries
+       WHERE occurred_at >= $1 AND occurred_at < $2 GROUP BY 1, 2`,
+      [new Date(`${days[0]}T00:00:00${TZ}`).toISOString(), new Date(new Date(`${days[6]}T00:00:00${TZ}`).getTime() + 86400000).toISOString()],
+    );
+    return days.map((d) => ({
+      day: d,
+      income: Number(r.rows.find((x) => x.d === d && x.kind === "gelir")?.t ?? 0),
+      expense: Number(r.rows.find((x) => x.d === d && x.kind === "gider")?.t ?? 0),
+    }));
   });
 }
 
