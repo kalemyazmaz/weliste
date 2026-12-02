@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Db, withTenant } from "./db";
 import { AppError } from "./errors";
-import { audit, getTenant } from "./service";
+import { audit, getTenant, normalizePhone } from "./service";
 import { syncBookingListing } from "./booking-listing";
 import { DEFAULT_CLOSE_MIN, DEFAULT_OPEN_MIN } from "./appointments";
 import { isVenueMenu } from "./venue-catalog";
@@ -146,7 +146,7 @@ export async function deleteService(db: Db, tenantId: string, id: string, actor?
 }
 
 // ---------- Personel ----------
-export interface StaffRow { id: string; name: string; role: string; userId: string | null; active: boolean; color: string; viewAll: boolean; finance: boolean; hidePhones: boolean; photo: string | null; online: boolean }
+export interface StaffRow { id: string; name: string; role: string; userId: string | null; active: boolean; color: string; viewAll: boolean; finance: boolean; hidePhones: boolean; photo: string | null; online: boolean; phone: string; email: string }
 
 // Çevrimiçi: panel hesabı bağlı ve son 5 dakikada paneli kullanmış.
 export const ONLINE_SQL = "(SELECT u.last_seen_at > now() - interval '5 minutes' FROM users u WHERE u.id = s.user_id)";
@@ -166,16 +166,27 @@ function staffExtras(b: Record<string, unknown>, bad: string[]) {
     photo = typeof b.photo === "string" && b.photo ? b.photo : null;
     if (photo && (!STAFF_PHOTO_RE.test(photo) || photo.length > 200000)) bad.push("photo");
   }
-  return { color, viewAll: flag("viewAll"), finance: flag("finance"), hidePhones: flag("hidePhones"), photo };
+  // İletişim: telefon (90 ile başlayan rakamlar) ve e-posta; boş bırakılabilir.
+  let phone: string | undefined;
+  if ("phone" in b) {
+    const raw = typeof b.phone === "string" ? b.phone.trim() : "";
+    phone = raw ? (normalizePhone(raw) ?? (bad.push("phone"), "")) : "";
+  }
+  let email: string | undefined;
+  if ("email" in b) {
+    email = typeof b.email === "string" ? b.email.trim().toLowerCase() : "";
+    if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)) bad.push("email");
+  }
+  return { color, viewAll: flag("viewAll"), finance: flag("finance"), hidePhones: flag("hidePhones"), photo, phone, email };
 }
 
 export async function listStaff(db: Db, tenantId: string): Promise<StaffRow[]> {
   return withTenant(db, tenantId, async (tx) => {
-    const r = await tx.query(`SELECT s.id, s.name, s.role, s.user_id, s.active, s.color, s.view_all, s.finance, s.hide_phones, s.photo, COALESCE(${ONLINE_SQL}, false) AS online FROM staff s ORDER BY s.created_at`);
+    const r = await tx.query(`SELECT s.id, s.name, s.role, s.user_id, s.active, s.color, s.view_all, s.finance, s.hide_phones, s.photo, s.phone, s.email, COALESCE(${ONLINE_SQL}, false) AS online FROM staff s ORDER BY s.created_at`);
     return r.rows.map((x) => ({
       id: String(x.id), name: String(x.name), role: String(x.role), userId: x.user_id ? String(x.user_id) : null, active: Boolean(x.active),
       color: String(x.color ?? ""), viewAll: Boolean(x.view_all), finance: Boolean(x.finance), hidePhones: Boolean(x.hide_phones),
-      photo: x.photo ? String(x.photo) : null, online: Boolean(x.online),
+      photo: x.photo ? String(x.photo) : null, online: Boolean(x.online), phone: String(x.phone ?? ""), email: String(x.email ?? ""),
     }));
   });
 }
@@ -190,8 +201,8 @@ export async function addStaff(db: Db, tenantId: string, raw: unknown, actor?: s
   if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
     const id = randomUUID();
-    await tx.query("INSERT INTO staff (id, tenant_id, name, role, color, view_all, finance, hide_phones, photo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-      [id, tenantId, name, role, x.color ?? "", x.viewAll ?? false, x.finance ?? false, x.hidePhones ?? false, x.photo ?? null]);
+    await tx.query("INSERT INTO staff (id, tenant_id, name, role, color, view_all, finance, hide_phones, photo, phone, email) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+      [id, tenantId, name, role, x.color ?? "", x.viewAll ?? false, x.finance ?? false, x.hidePhones ?? false, x.photo ?? null, x.phone ?? "", x.email ?? ""]);
     await audit(tx, tenantId, actor, "staff.add", id, { name });
   });
 }
@@ -211,9 +222,9 @@ export async function updateStaff(db: Db, tenantId: string, id: string, raw: unk
     const r = await tx.query(
       `UPDATE staff SET name = COALESCE($2, name), role = COALESCE($3, role), active = COALESCE($4, active),
          color = COALESCE($5, color), view_all = COALESCE($6, view_all), finance = COALESCE($7, finance), hide_phones = COALESCE($8, hide_phones),
-         photo = CASE WHEN $9 THEN $10 ELSE photo END
+         photo = CASE WHEN $9 THEN $10 ELSE photo END, phone = COALESCE($11, phone), email = COALESCE($12, email)
        WHERE id = $1 RETURNING id, name, view_all, finance, hide_phones`,
-      [id, name, role, active, x.color ?? null, x.viewAll ?? null, x.finance ?? null, x.hidePhones ?? null, x.photo !== undefined, x.photo ?? null],
+      [id, name, role, active, x.color ?? null, x.viewAll ?? null, x.finance ?? null, x.hidePhones ?? null, x.photo !== undefined, x.photo ?? null, x.phone ?? null, x.email ?? null],
     );
     if (!r.rows.length) throw new AppError(404, "not_found");
     // Hesap bağlantısı yalnızca "userId" gönderildiğinde değişir. Bağlı kullanıcı işletmenin üyesi olmalıdır.

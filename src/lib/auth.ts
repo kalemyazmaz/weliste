@@ -176,28 +176,28 @@ export async function confirmPasswordReset(db: Db, token: unknown, password: unk
     const row = res.rows[0];
     if (!row) throw new AppError(422, "invalid_token");
     await tx.query("UPDATE password_resets SET used_at = now() WHERE token_hash = $1", [hashToken(token)]);
-    await tx.query("UPDATE users SET password_hash = $2 WHERE id = $1", [row.user_id, hash]);
+    await tx.query("UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1", [row.user_id, hash]);
     await tx.query("DELETE FROM sessions WHERE user_id = $1", [row.user_id]);
   });
 }
 
-export async function currentUser(db: Db, token: string): Promise<{ id: string; email: string; isAdmin: boolean } | null> {
+export async function currentUser(db: Db, token: string): Promise<{ id: string; email: string; isAdmin: boolean; mustChangePassword: boolean } | null> {
   // Devre dışı bırakılan kullanıcının oturumu geçersiz sayılır.
   // Son görülme zamanı (personelin çevrimiçi halkası için) dakikada en fazla bir kez güncellenir.
   const res = await db.transaction((tx) =>
-    tx.query<{ id: string; email: string; is_admin: boolean }>(
+    tx.query<{ id: string; email: string; is_admin: boolean; must_change_password: boolean }>(
       `WITH me AS (
-         SELECT u.id, u.email, u.is_admin, u.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
+         SELECT u.id, u.email, u.is_admin, u.must_change_password, u.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled
        ), touch AS (
          UPDATE users SET last_seen_at = now() WHERE id IN (SELECT id FROM me WHERE last_seen_at IS NULL OR last_seen_at < now() - interval '1 minute') RETURNING 1
        )
-       SELECT id, email, is_admin FROM me`,
+       SELECT id, email, is_admin, must_change_password FROM me`,
       [hashToken(token)],
     ),
   );
   const r = res.rows[0];
-  return r ? { id: r.id, email: r.email, isAdmin: r.is_admin } : null;
+  return r ? { id: r.id, email: r.email, isAdmin: r.is_admin, mustChangePassword: Boolean(r.must_change_password) } : null;
 }
 
 export async function logout(db: Db, token: string): Promise<void> {
@@ -239,7 +239,7 @@ export async function changePassword(db: Db, userId: string, currentPassword: un
   if (!row || !(await verifyPassword(currentPassword, row.password_hash))) throw new AppError(422, "validation", ["currentPassword"]);
   const hash = await hashPassword(next);
   await db.transaction(async (tx) => {
-    await tx.query("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, hash]);
+    await tx.query("UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1", [userId, hash]);
     await tx.query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2", [userId, keepTokenHash]);
   });
 }

@@ -173,7 +173,7 @@ function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDele
     const f = new FormData(e.currentTarget);
     setBusy(true); setError(null);
     const extra = { color, photo, viewAll: f.get("viewAll") === "on", finance: f.get("finance") === "on", hidePhones: f.get("hidePhones") === "on" };
-    const err = await api(item ? `${base}/${item.id}` : base, item ? "PATCH" : "POST", item ? { name: f.get("name"), role: f.get("role"), userId: f.get("userId") || null, ...extra } : { name: f.get("name"), role: f.get("role"), ...extra });
+    const err = await api(item ? `${base}/${item.id}` : base, item ? "PATCH" : "POST", { name: f.get("name"), role: f.get("role"), phone: f.get("phone") ?? "", email: f.get("email") ?? "", ...extra });
     setBusy(false);
     if (err) setError(err); else onSaved();
   }
@@ -205,16 +205,14 @@ function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDele
               <div className="sf-roles" role="group" aria-label="Uzmanlık seç">
                 {ROLE_CHIPS.map((r) => <button key={r} type="button" className="sf-role" aria-pressed={role === r} onClick={() => setRole(r)}>{r}</button>)}
               </div>
-              {item && (
-                <label className="ap-field">Bağlı panel hesabı
-                  <select className="ap-input" name="userId" defaultValue={item.userId ?? ""}>
-                    <option value="">Bağlı hesap yok</option>
-                    {members.map((m) => <option key={m.userId} value={m.userId}>{m.email}</option>)}
-                  </select>
-                </label>
-              )}
-              {item && <p className="ca-muted">Ekip üyelerini Ayarlar → Ekip bölümünden davet edebilirsiniz. Maaş ve prim planı aşağıdaki "Maaş ve prim planları" bölümündedir.</p>}
+              <div className="dr-grid">
+                <label className="ap-field">Telefon<input className="ap-input" name="phone" type="tel" inputMode="tel" defaultValue={item?.phone ? `+${item.phone}` : ""} placeholder="0532 418 90 22" /></label>
+                <label className="ap-field"><span>E-posta <small className="ce-opt">İsteğe bağlı</small></span><input className="ap-input" name="email" type="email" defaultValue={item?.email ?? ""} placeholder="ornek@mail.com" /></label>
+              </div>
             </section>
+            {item ? <StaffAccess base={base} item={item} members={members} /> : (
+              <section className="dr-sec"><h3 className="dr-sec__title">Panel girişi</h3><p className="ca-muted">Personeli kaydettikten sonra düzenleme penceresinden panel girişi oluşturabilirsiniz.</p></section>
+            )}
             <section className="dr-sec">
               <h3 className="dr-sec__title">Takvim rengi</h3>
               <p className="ca-muted">Randevu takviminde bu personelin işleri seçilen renkle işaretlenir.</p>
@@ -253,5 +251,78 @@ function StaffDrawer({ base, item, members, onClose, onSaved, onEarnings, onDele
         </div>
       </div>
     </div>
+  );
+}
+
+// Panel girişi: e-posta + sistemin ürettiği geçici şifre (bir kez gösterilir). E-posta sağlayıcısı gerekmez.
+function StaffAccess({ base, item, members }: { base: string; item: StaffOverviewRow; members: Member[] }) {
+  const router = useRouter();
+  const [email, setEmail] = useState(item.email);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [cred, setCred] = useState<{ email: string; password: string | null; existing: boolean } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const linkedEmail = members.find((m) => m.userId === item.userId)?.email ?? null;
+  const url = `${base.replace(/\/staff$/, "")}/staff/${item.id}/access`;
+  const ERR: Record<string, string> = {
+    already_linked: "Bu personelin zaten panel girişi var.", user_already_linked: "Bu e-posta başka bir personele bağlı.",
+    shared_account: "Bu hesap başka bir işletmede de kullanılıyor ya da yönetici hesabı; şifresi buradan değiştirilemez. Kişi kendi şifresiyle giriş yapar.",
+    account_disabled: "Bu e-postadaki hesap devre dışı.", validation: "E-posta adresini kontrol edin.",
+  };
+  async function call(method: "POST" | "PUT" | "DELETE", body?: unknown, confirmText?: string) {
+    if (confirmText && !window.confirm(confirmText)) return;
+    setBusy(true); setError(null); setCopied(false);
+    const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+    setBusy(false);
+    const data = (await res.json().catch(() => ({}))) as { error?: string; email?: string; password?: string | null; existing?: boolean };
+    if (!res.ok) { setError(ERR[data.error ?? ""] ?? "İşlem tamamlanamadı."); return; }
+    if (method !== "DELETE") setCred({ email: String(data.email), password: data.password ?? null, existing: Boolean(data.existing) });
+    else setCred(null);
+    router.refresh();
+  }
+  const loginUrl = typeof window !== "undefined" ? `${window.location.origin}/giris` : "/giris";
+  const message = cred?.password ? `Merhaba ${item.name.split(" ")[0]}, Weliste paneline giriş bilgileriniz:\nAdres: ${loginUrl}\nE-posta: ${cred.email}\nGeçici şifre: ${cred.password}\nİlk girişte şifrenizi değiştirin.` : "";
+  const copy = async () => { try { await navigator.clipboard.writeText(message); setCopied(true); } catch { setCopied(false); } };
+
+  return (
+    <section className="dr-sec sa">
+      <h3 className="dr-sec__title">Panel girişi</h3>
+      {cred ? (
+        <div className="sa-cred" role="status">
+          {cred.password ? (
+            <>
+              <p><strong>Giriş oluşturuldu.</strong> Bu şifre yalnızca şimdi gösterilir; personele iletin.</p>
+              <dl>
+                <div><dt>Giriş adresi</dt><dd>{loginUrl}</dd></div>
+                <div><dt>E-posta</dt><dd>{cred.email}</dd></div>
+                <div><dt>Geçici şifre</dt><dd><code>{cred.password}</code></dd></div>
+              </dl>
+              <div className="sa-acts">
+                <button type="button" className="btn btn--ghost btn--sm" onClick={copy}>{copied ? "Kopyalandı" : "Bilgileri kopyala"}</button>
+                <a className="btn btn--primary btn--sm" href={`https://wa.me/${item.phone || ""}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">WhatsApp ile gönder</a>
+              </div>
+              <p className="ca-muted">Personel ilk girişte şifresini değiştirmeye yönlendirilir.</p>
+            </>
+          ) : (
+            <p><strong>{cred.email}</strong> hesabı ekibe eklendi. Bu kişinin zaten bir Weliste hesabı olduğu için kendi şifresiyle giriş yapar.</p>
+          )}
+        </div>
+      ) : item.userId ? (
+        <div className="sa-linked">
+          <p><span className={`sa-dot${item.online ? " is-on" : ""}`} aria-hidden="true" /><span><strong>{linkedEmail ?? "Bağlı hesap"}</strong><small>{item.online ? "Şu an çevrimiçi" : "Panel girişi açık"}</small></span></p>
+          <div className="sa-acts">
+            <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => call("PUT", {}, "Yeni bir geçici şifre oluşturulsun mu? Personelin açık oturumları kapanır.")}>Geçici şifre oluştur</button>
+            <button type="button" className="btn btn--ghost btn--sm dr-extra__del" disabled={busy} onClick={() => call("DELETE", {}, "Personelin panel erişimi kaldırılsın mı? Kayıt ve geçmişi korunur.")}>Erişimi kaldır</button>
+          </div>
+        </div>
+      ) : (
+        <div className="sa-new">
+          <p className="ca-muted">Personel kendi randevularını telefonundan görebilsin diye panel girişi oluşturun. Sistem geçici bir şifre üretir; WhatsApp ile iletebilirsiniz.</p>
+          <label className="ap-field">Giriş e-postası<input className="ap-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="personel@mail.com" autoComplete="off" /></label>
+          <button type="button" className="btn btn--primary" disabled={busy || !email.trim()} onClick={() => call("POST", { email })}>{busy ? "Oluşturuluyor…" : "Panel girişi oluştur"}</button>
+        </div>
+      )}
+      {error && <p role="alert" className="ap-error">{error}</p>}
+    </section>
   );
 }

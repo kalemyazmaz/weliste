@@ -161,8 +161,9 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
           </div>
         </header>
         <main id="icerik" className="pn-main">
-          {(approval !== "approved" || anns.length > 0) && (
+          {(approval !== "approved" || anns.length > 0 || user?.mustChangePassword) && (
             <div className="ann-wrap">
+              {user?.mustChangePassword && <div className="ann ann--warning" role="alert"><strong>Geçici şifreyle giriş yaptınız</strong><p>Hesabınızın güvenliği için şifrenizi şimdi değiştirin. <Link href={`/panel/${tenantId}/ayarlar#sifre`}>Şifreyi değiştir →</Link></p></div>}
               {approval === "pending" && <div className="ann ann--warning" role="status"><strong>İşletmeniz onay bekliyor</strong><p>Panelinizi kullanabilirsiniz; Weliste ekibi firmanızı onayladıktan sonra profiliniz sitede listelenir ve müşteriler randevu alabilir.</p></div>}
               {(approval === "suspended" || approval === "rejected") && <div className="ann ann--warning" role="alert"><strong>{approval === "suspended" ? "İşletmeniz askıya alındı" : "İşletme başvurunuz onaylanmadı"}</strong><p>{approvalNote || "Profiliniz sitede listelenmiyor."} Ayrıntı için Destek sayfasından bize yazın.</p></div>}
               {anns.map((a) => <div key={a.id} className={`ann ann--${a.level}`}><strong>{a.title}</strong>{a.body && <p>{a.body}</p>}</div>)}

@@ -2980,3 +2980,31 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
 /* Çevrimiçi halka biraz daha kalın */
 .sav.is-online::before { inset: -5px; }
 .sav.is-online::after { inset: -2px; }
+
+/* ===== Fotoğraf kırpma ve personel panel girişi (2026-12-02) ===== */
+.pf-crop { display: grid; justify-items: center; gap: 10px; width: 100%; }
+.pf-crop__view { position: relative; overflow: hidden; border-radius: 18px; background: #111; cursor: grab; touch-action: none; user-select: none; }
+.pf-crop__view:active { cursor: grabbing; }
+.pf-crop__view img { position: absolute; top: 0; left: 0; max-width: none; pointer-events: none; }
+.pf-crop__ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0, 0, 0, .5); outline: 2px solid rgba(255, 255, 255, .85); outline-offset: -2px; pointer-events: none; }
+.pf-crop__zoom { display: grid; gap: 4px; width: min(100%, 220px); color: var(--muted); font-size: .8rem; font-weight: 700; }
+.pf-crop__zoom input { width: 100%; accent-color: #0E3A47; }
+.pf-crop__hint { margin: 0; color: var(--muted); font-size: .8rem; }
+.pf-crop__acts { display: flex; gap: 8px; }
+.sa-cred { display: grid; gap: 10px; padding: 14px; border: 1px solid color-mix(in srgb, var(--mint) 45%, var(--line)); border-radius: 14px; background: var(--ok-soft); }
+.sa-cred p { margin: 0; }
+.sa-cred dl { display: grid; gap: 6px; margin: 0; }
+.sa-cred dl > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; }
+.sa-cred dt { color: var(--muted); font-size: .82rem; }
+.sa-cred dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.sa-cred code { padding: 2px 8px; border-radius: 8px; background: var(--surface); font-size: 1rem; letter-spacing: .04em; }
+.sa-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.sa-linked { display: grid; gap: 10px; }
+.sa-linked p { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; }
+.sa-linked p > span:last-child { display: grid; min-width: 0; }
+.sa-linked small { color: var(--muted); font-size: .8rem; }
+.sa-dot { flex: none; width: 10px; height: 10px; border-radius: 999px; background: var(--muted); }
+.sa-dot.is-on { background: var(--mint); box-shadow: 0 0 0 4px color-mix(in srgb, var(--mint) 25%, transparent); }
+.sa-new { display: grid; gap: 10px; }
+.sa-new .btn { justify-self: start; }
+@media (max-width: 640px) { .sf > .ap-head:not(:has(.ap-head__actions)) { display: none; } }

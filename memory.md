@@ -351,3 +351,11 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - Albüm kapağı: `binding.coverAssetId` (albümün kendi dosyalarından biri; değilse 422). Cilt sekmesinde seçilir. Albüm listesindeki kartta (seçilmemişse ilk fotoğraf), cilt önizlemesinde ve müşteri albümünün kapağında fotoğraf pencereli kapak olarak görünür. Dosya silinince kapak temizlenir.
 - Personel fotoğrafı: `staff.photo` (256 px data URL, ≤200 KB; müşteri fotoğrafıyla aynı yöntem). Ortak bileşen `src/components/staff-avatar.tsx`.
 - Çevrimiçi: `users.last_seen_at`, `currentUser` içinde dakikada en fazla bir kez güncellenir; çıkışta sıfırlanır. Personel, panel hesabı bağlıysa ve son 5 dakikada görüldüyse çevrimiçidir; avatarının çevresinde dönen, parlayan gradyan halka çıkar (hareket azaltma tercihinde dönmez).
+
+## Personel girişi ve bilgileri (2026-12-02)
+
+- E-posta sağlayıcısı bağlı olmadığı için ekip davet e-postaları (`email_outbox`) gerçekte gönderilmiyor; davetle giriş çalışmaz.
+- Bunun yerine sahip, personel düzenleme penceresindeki "Panel girişi" bölümünden personelin e-postasıyla giriş oluşturur (`src/lib/staff-access.ts`, `/api/tenants/[id]/staff/[sid]/access`). Sistem geçici şifre üretir; şifre yalnızca bir kez gösterilir, kopyalanır ya da WhatsApp ile gönderilir. `users.must_change_password` işaretli kullanıcıya panelde şifre değiştirme uyarısı çıkar.
+- Var olan bir hesabın şifresine dokunulmaz; o kişi kendi şifresiyle girer. Geçici şifre yenileme yalnızca hesabı başka hiçbir işletmede olmayan, yönetici olmayan personel için yapılır ve açık oturumları kapatır. "Erişimi kaldır" bağlantıyı ve personel üyeliğini siler.
+- Personel kaydında telefon ve e-posta alanları var. Personel düzenleme kaydı artık hesap bağlantısını değiştirmez.
+- Profil fotoğrafı seçilince kare çerçevede sürükleme ve yakınlaştırma ile kırpılır (256×256). Dikey fotoğraflarda varsayılan konum üst kısımdır.

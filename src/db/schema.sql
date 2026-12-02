@@ -1069,3 +1069,9 @@ ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS pay_bank text NOT NULL DEFA
 -- Personel profil fotoğrafı (256 px JPEG/PNG/WebP data URL) ve çevrimiçi durumu için kullanıcının son görülme zamanı (2026-12-02).
 ALTER TABLE staff ADD COLUMN IF NOT EXISTS photo text CHECK (photo IS NULL OR char_length(photo) <= 200000);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+
+-- Personel iletişim bilgileri ve sahibin oluşturduğu panel girişi (2026-12-02).
+-- must_change_password: sahibin verdiği geçici şifreyle giriş yapan kullanıcıya şifre değiştirme uyarısı gösterilir.
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT '' CHECK (char_length(phone) <= 20);
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '' CHECK (char_length(email) <= 254);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;

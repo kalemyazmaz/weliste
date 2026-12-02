@@ -2255,6 +2255,48 @@ test("staff: profile photo is validated and kept; online means a linked account 
   assert.equal((await listStaff(db, "ph-1"))[0].online, false, "çıkış çevrimiçi durumu kapatır");
 });
 
+test("staff access: owner creates a login with a one-time temporary password; existing accounts keep their own password", async () => {
+  const { grantStaffAccess, resetStaffAccess, revokeStaffAccess } = await import("../src/lib/staff-access");
+  const { updateStaff } = await import("../src/lib/workspace");
+  await seedTenant(db, "sa-1", "Giriş Stüdyo");
+  await seedTenant(db, "sa-2", "Diğer Stüdyo");
+  await expectAppError(addStaff(db, "sa-1", { name: "Yanlış", phone: "12" }), 422, "validation");
+  await addStaff(db, "sa-1", { name: "Caner Korkmaz", phone: "0532 418 90 22", email: "CANER@example.com" });
+  await addStaff(db, "sa-1", { name: "Ortak Kişi" });
+  const [caner, ortak] = await listStaff(db, "sa-1");
+  assert.equal(caner.phone, "905324189022");
+  assert.equal(caner.email, "caner@example.com");
+  await expectAppError(grantStaffAccess(db, "sa-1", caner.id, "bozuk", "o"), 422, "validation");
+  const g = await grantStaffAccess(db, "sa-1", caner.id, "caner-giris@example.com", "o");
+  assert.equal(g.existing, false);
+  assert.match(g.password ?? "", /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+  const { token, userId } = await login(db, "caner-giris@example.com", g.password!, "127.0.1.1");
+  assert.equal(await membershipRole(db, userId, "sa-1"), "staff");
+  assert.equal((await currentUser(db, token))!.mustChangePassword, true, "geçici şifre değiştirilmeli");
+  assert.equal((await listStaff(db, "sa-1"))[0].userId, userId);
+  assert.equal((await listStaff(db, "sa-1"))[0].email, "caner@example.com", "dolu iletişim e-postası korunur");
+  await expectAppError(grantStaffAccess(db, "sa-1", caner.id, "baska@example.com", "o"), 409, "already_linked");
+  // Yeni geçici şifre: oturumlar kapanır, eski şifre çalışmaz
+  const r = await resetStaffAccess(db, "sa-1", caner.id, "o");
+  assert.notEqual(r.password, g.password);
+  assert.equal(await currentUser(db, token), null, "açık oturum kapandı");
+  await expectAppError(login(db, "caner-giris@example.com", g.password!, "127.0.1.1"), 401, "invalid_credentials");
+  // Var olan hesap: şifresine dokunulmaz; başka işletmede de üyeyse şifre yenilenemez
+  const other = await createUser(db, "ortak@example.com", "kendi-sifresi-123");
+  await db.transaction((tx) => tx.query("INSERT INTO memberships (tenant_id, user_id, role) VALUES ('sa-2', $1, 'owner')", [other]));
+  const e = await grantStaffAccess(db, "sa-1", ortak.id, "ortak@example.com", "o");
+  assert.deepEqual([e.existing, e.password], [true, null]);
+  await login(db, "ortak@example.com", "kendi-sifresi-123", "127.0.1.2");
+  await expectAppError(resetStaffAccess(db, "sa-1", ortak.id, "o"), 409, "shared_account");
+  // Erişimi kaldır: bağlantı ve personel üyeliği silinir; diğer işletmedeki sahiplik kalır
+  await revokeStaffAccess(db, "sa-1", ortak.id, "o");
+  assert.equal(await membershipRole(db, other, "sa-1"), null);
+  assert.equal(await membershipRole(db, other, "sa-2"), "owner");
+  assert.equal((await listStaff(db, "sa-1"))[1].userId, null);
+  await updateStaff(db, "sa-1", caner.id, { name: "Caner Korkmaz", role: "Fotoğrafçı" });
+  assert.equal((await listStaff(db, "sa-1"))[0].userId, userId, "düzenleme kaydı hesap bağlantısını koparmaz");
+});
+
 async function main() {
   await setup();
   let failed = 0;
