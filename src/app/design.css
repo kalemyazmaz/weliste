@@ -3015,3 +3015,17 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
 /* Tüm başlıklar Inter: vitrin (display) fontu da gövde fontuna yönlendirilir.
    body üzerinde tanımlanır; böylece tema stilinin :root'a yazdığı değeri geçersiz kılar. */
 body { --font-display: var(--font-sans); }
+
+/* Sade sayfa başlığı (masaüstü): tek satır, küçük başlık + sağda ana düğme. Üst etiket ve açıklama cümlesi gösterilmez;
+   sayfa adı zaten üst çubuktaki yolda var, hemen altında sayı kartları geliyor. */
+@media (min-width: 900px) {
+  .pn-main .ap-head .ap-eyebrow, .pn-main .ap-head .cr-desc { display: none; }
+  .pn-main .ap-head { align-items: center; gap: 12px 16px; }
+  .pn-main .ap-head__text { gap: 0; }
+  .pn-main h1, .pn-main .ap-title { margin: 0; font-size: 1.75rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.15; }
+}
+
+/* Inter'e geçen başlıklar: tırnaklı yazı için ayarlanmış ince ağırlıklar Inter'de sönük kalıyordu. */
+.db-hero__title, .ap-title, .ap-hero__title, .dr-head h2, .ks-card__head h2, .sv-name, .sv-new strong, .rp .rp-card h2,
+.cd-hero__text h1, .cd-card__head h2, .wz-head h2, .pv-head h1, .ap-mstrip__head strong { font-weight: 700; letter-spacing: -0.02em; }
+@media (min-width: 900px) { .pn-main .rp-top .rp-sub { display: none; } }
