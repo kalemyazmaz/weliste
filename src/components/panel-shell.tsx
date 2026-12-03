@@ -21,7 +21,7 @@ const MOBILE_TITLE: Partial<Record<string, string>> = {
   raporlar: "Raporlar", ayarlar: "Ayarlar", "isletme-profili": "İşletme profili", destek: "Destek",
 };
 
-type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "salon-paketleri" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar" | "albumler" | "destek";
+type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "salon-paketleri" | "sozlesmeler" | "sozlesme-olustur" | "sablonlarim" | "imza-takibi" | "sozlesme-ayarlari" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar" | "albumler" | "destek";
 
 // İşletme paneli çerçevesi: masaüstünde sol menü, mobilde üst çubuk ve alt gezinme.
 export async function PanelShell({ tenantId, tenantName, sectorLabel, current, publicHref, role, modules, title, hideTitle, children }: {
@@ -71,6 +71,22 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
   ];
   // İşletme türüne özel modüller: yalnızca sektörde görünen ve açık olanlar.
   const tenant = await getTenant(getDb(), tenantId);
+  // Düğün salonu sözleşme yönetimi: sahip ve kasa yetkili personel; şablon ve ayarlar yalnızca sahip.
+  const salonContracts = moduleAppliesTo("venue_contracts", tenant?.sector) && modules?.venue_contracts !== false;
+  if (salonContracts) {
+    // Basit sözleşme şablonları bu işletmede sözleşme modülüyle değişir.
+    groups[1].items = groups[1].items.filter((x) => x.key !== "sozlesme-sablonlari");
+    if (finance) {
+      const c = (key: Key, label: string, icon: string, path: string): NavItem => ({ key, label, icon, href: `/panel/${tenantId}/${path}` });
+      groups.push({ title: "Sözleşmeler", items: [
+        c("sozlesmeler", "Sözleşmeler", "doc", "sozlesmeler"),
+        c("sozlesme-olustur", "Sözleşme oluştur", "doc", "sozlesmeler/yeni"),
+        ...(isOwner ? [c("sablonlarim", "Şablonlarım", "doc", "sablonlarim")] : []),
+        c("imza-takibi", "İmza takibi", "users", "imza-takibi"),
+        ...(isOwner ? [c("sozlesme-ayarlari", "Sözleşme ayarları", "gear", "sozlesme-ayarlari")] : []),
+      ] });
+    }
+  }
   const sectorItems: NavItem[] = [];
   const tools: Array<{ mod: "photo_delivery" | "albums" | "venue_calendar" | "venue_inquiries" | "venue_suppliers" | "venue_share" | "org_events" | "bridal_files"; key: Key; label: string; icon: string; path: string }> = [
     { mod: "bridal_files", key: "gelin", label: "Gelin dosyaları", icon: "users", path: "gelin" },

@@ -1,4 +1,5 @@
 import { Db, Queryable, withTenant } from "./db";
+import { maskTc, validTc } from "./tc";
 import { AppError } from "./errors";
 import { audit, normalizePhone } from "./service";
 import { ALL_SCOPE, Scope, scopeArgs } from "./scope";
@@ -62,6 +63,8 @@ export interface CustomerDetail {
   gender: string;
   eventDate: string | null;
   venue: string;
+  tcMasked: string;
+  address: string;
   tags: string[];
   photo: string | null;
   createdAt: string | null;
@@ -81,7 +84,7 @@ export async function getCustomerDetail(db: Db, tenantId: string, phone: string,
   return withTenant(db, tenantId, async (tx): Promise<CustomerDetail | null> => {
     if (!(await visibleTo(tx, phone, scope))) return null;
     const p = await tx.query<Record<string, unknown>>(
-      "SELECT name, email, birth_date::text AS birth_date, gender, photo, created_at::text AS created_at, event_date::text AS event_date, venue, tags FROM customer_profiles WHERE customer_phone = $1",
+      "SELECT name, email, birth_date::text AS birth_date, gender, photo, created_at::text AS created_at, event_date::text AS event_date, venue, tags, tc_no, address FROM customer_profiles WHERE customer_phone = $1",
       [phone],
     );
     const n = await tx.query<{ note: string }>("SELECT note FROM customer_notes WHERE customer_phone = $1", [phone]);
@@ -102,6 +105,8 @@ export async function getCustomerDetail(db: Db, tenantId: string, phone: string,
       gender: String(prof?.gender ?? ""),
       eventDate: prof?.event_date ? String(prof.event_date) : null,
       venue: String(prof?.venue ?? ""),
+      tcMasked: maskTc(prof?.tc_no ? String(prof.tc_no) : ""),
+      address: String(prof?.address ?? ""),
       tags: Array.isArray(prof?.tags) ? (prof.tags as unknown[]).map(String) : [],
       photo: prof?.photo ? String(prof.photo) : null,
       createdAt: (prof?.created_at ? String(prof.created_at) : first.rows[0]?.n) ?? null,
@@ -153,6 +158,10 @@ export async function saveCustomerProfile(db: Db, tenantId: string, phone: strin
   if (photo && photo.length > 200000) bad.push("photo");
   // Etkinlik alanları isteğe bağlıdır: gönderilmezse mevcut değer korunur.
   const ev = parseEventFields(b, bad);
+  // Sözleşme bilgileri (isteğe bağlı): T.C. kimlik no boş gelirse korunur, null gelirse silinir; adres gönderilmezse korunur.
+  const tc = b.tcNo === null ? null : typeof b.tcNo === "string" && b.tcNo.trim() ? b.tcNo.replace(/\D/g, "") : undefined;
+  if (typeof tc === "string" && !validTc(tc)) bad.push("tcNo");
+  const address = typeof b.address === "string" ? b.address.trim().slice(0, 300) : undefined;
   if (bad.length) throw new AppError(422, "validation", bad);
   await withTenant(db, tenantId, async (tx) => {
     if (!(await visibleTo(tx, phone, scope))) throw new AppError(404, "not_found");
@@ -166,7 +175,9 @@ export async function saveCustomerProfile(db: Db, tenantId: string, phone: strin
          tags = CASE WHEN $11::text[] IS NULL THEN customer_profiles.tags ELSE EXCLUDED.tags END`,
       [tenantId, phone, name, email, birth, gender, photo, ev.hasDate, ev.eventDate, ev.venue, ev.tags],
     );
-    await audit(tx, tenantId, actor, "customer.profile", phone, { photo: Boolean(photo) });
+    if (tc !== undefined) await tx.query("UPDATE customer_profiles SET tc_no = $2 WHERE customer_phone = $1", [phone, tc]);
+    if (address !== undefined) await tx.query("UPDATE customer_profiles SET address = $2 WHERE customer_phone = $1", [phone, address]);
+    await audit(tx, tenantId, actor, "customer.profile", phone, { photo: Boolean(photo), tc: tc !== undefined });
   });
 }
 

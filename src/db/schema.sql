@@ -1205,3 +1205,129 @@ BEGIN
   END LOOP;
   PERFORM set_config('app.tenant_id', '', true);
 END $$;
+
+-- Düğün salonu sözleşme yönetimi (2026-12-03). Mevcut contract_templates / customer_contracts genişletilir;
+-- diğer sektörlerin basit sözleşmeleri (kind = 'basit') aynen çalışır.
+-- Şablon: yapılandırılmış düzen (jsonb) ve değişmez sürümler. Sözleşme: şablon sürümüne ve rezervasyona bağlı,
+-- oluşturulduğu andaki verilerin değişmez anlık görüntüsü (snapshot) ve içerik özeti (sha256) ile saklanır.
+ALTER TABLE contract_templates ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'basit' CHECK (kind IN ('basit', 'salon'));
+ALTER TABLE contract_templates ADD COLUMN IF NOT EXISTS event_type text;
+ALTER TABLE contract_templates ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'aktif' CHECK (status IN ('taslak', 'aktif', 'arsiv'));
+ALTER TABLE contract_templates ADD COLUMN IF NOT EXISTS is_default boolean NOT NULL DEFAULT false;
+ALTER TABLE contract_templates ADD COLUMN IF NOT EXISTS layout jsonb;
+ALTER TABLE contract_templates ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS contract_template_versions (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  template_id text NOT NULL REFERENCES contract_templates(id) ON DELETE CASCADE,
+  version integer NOT NULL,
+  title text NOT NULL,
+  layout jsonb NOT NULL,
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (template_id, version)
+);
+CREATE TABLE IF NOT EXISTS contract_clauses (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  category text NOT NULL DEFAULT '' CHECK (char_length(category) <= 60),
+  title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 160),
+  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 5000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE customer_contracts DROP CONSTRAINT IF EXISTS customer_contracts_status_check;
+ALTER TABLE customer_contracts ADD CONSTRAINT customer_contracts_status_check CHECK (status IN ('taslak', 'imza_bekliyor', 'kismen_imzalandi', 'imzalandi', 'iptal', 'tamamlandi'));
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'basit' CHECK (kind IN ('basit', 'salon'));
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS contract_no text;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS reservation_id text REFERENCES venue_sessions(id) ON DELETE SET NULL;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS template_version_id text REFERENCES contract_template_versions(id) ON DELETE SET NULL;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS template_version integer;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS template_title text NOT NULL DEFAULT '';
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS snapshot jsonb;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS content_hash text;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS sign_method text NOT NULL DEFAULT 'islak' CHECK (sign_method IN ('dijital', 'islak'));
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS revision_of text REFERENCES customer_contracts(id) ON DELETE SET NULL;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS revision_no integer NOT NULL DEFAULT 1;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS superseded_by text;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS sign_token_hash text;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS sign_expires_at timestamptz;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS sent_at timestamptz;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS signed_at timestamptz;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS cancel_reason text NOT NULL DEFAULT '';
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS completed_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS customer_contracts_sign_token ON customer_contracts (sign_token_hash) WHERE sign_token_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS customer_contracts_reservation ON customer_contracts (tenant_id, reservation_id);
+CREATE TABLE IF NOT EXISTS contract_signatures (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  contract_id text NOT NULL REFERENCES customer_contracts(id) ON DELETE CASCADE,
+  party text NOT NULL CHECK (party IN ('musteri', 'isletme')),
+  signer_name text NOT NULL CHECK (char_length(signer_name) BETWEEN 2 AND 120),
+  image text NOT NULL CHECK (char_length(image) <= 300000),
+  method text NOT NULL DEFAULT 'cizim' CHECK (method IN ('cizim')),
+  consent text NOT NULL,
+  ip text,
+  user_agent text,
+  content_hash text NOT NULL,
+  signed_by_user text,
+  signed_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (contract_id, party)
+);
+CREATE TABLE IF NOT EXISTS contract_documents (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  contract_id text NOT NULL REFERENCES customer_contracts(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('imzali_pdf', 'islak_tarama')),
+  file_name text NOT NULL,
+  mime text NOT NULL CHECK (mime IN ('application/pdf', 'image/jpeg', 'image/png')),
+  bytes bytea NOT NULL,
+  size integer NOT NULL CHECK (size > 0 AND size <= 4500000),
+  sha256 text NOT NULL,
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS contract_documents_contract ON contract_documents (contract_id);
+CREATE TABLE IF NOT EXISTS contract_events (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  contract_id text NOT NULL REFERENCES customer_contracts(id) ON DELETE CASCADE,
+  action text NOT NULL,
+  actor text,
+  detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS contract_events_contract ON contract_events (contract_id, created_at);
+CREATE TABLE IF NOT EXISTS contract_settings (
+  tenant_id text PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+  logo text CHECK (logo IS NULL OR char_length(logo) <= 400000),
+  header_text text NOT NULL DEFAULT '' CHECK (char_length(header_text) <= 300),
+  footer_text text NOT NULL DEFAULT '' CHECK (char_length(footer_text) <= 300),
+  page_numbers boolean NOT NULL DEFAULT true,
+  link_days integer NOT NULL DEFAULT 7 CHECK (link_days BETWEEN 1 AND 60),
+  default_sign_method text NOT NULL DEFAULT 'dijital' CHECK (default_sign_method IN ('dijital', 'islak')),
+  day_start time NOT NULL DEFAULT '12:00',
+  day_end time NOT NULL DEFAULT '17:00',
+  night_start time NOT NULL DEFAULT '19:00',
+  night_end time NOT NULL DEFAULT '23:59'
+);
+-- Müşteri: sözleşme için T.C. kimlik numarası ve adres (panelde maskeli gösterilir).
+ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS tc_no text CHECK (tc_no IS NULL OR tc_no ~ '^[1-9][0-9]{10}$');
+ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS address text NOT NULL DEFAULT '' CHECK (char_length(address) <= 300);
+-- Rezervasyon: etkinlik saatleri (boşsa ayarlardaki seans saatleri kullanılır).
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS start_time time;
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS end_time time;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['contract_template_versions', 'contract_clauses', 'contract_signatures', 'contract_documents', 'contract_events', 'contract_settings'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = current_setting(''app.tenant_id'', true)) WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true))', t);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO organiza_app', t);
+    END IF;
+  END LOOP;
+END $$;
+UPDATE packages SET modules = modules || '["venue_contracts"]'::jsonb WHERE NOT modules ? 'venue_contracts';

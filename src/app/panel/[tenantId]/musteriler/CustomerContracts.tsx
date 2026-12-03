@@ -5,9 +5,9 @@ import { useCallback, useEffect, useState } from "react";
 
 // Müşteri sözleşmeleri: şablondan oluşturma, düzenleme, durum, yazdırma ve silme.
 
-interface Contract { id: string; title: string; body: string; status: "taslak" | "imzalandi" | "iptal"; createdAt: string; updatedAt: string }
+interface Contract { id: string; title: string; body: string; status: "taslak" | "imzalandi" | "iptal" | "imza_bekliyor" | "kismen_imzalandi" | "tamamlandi"; createdAt: string; updatedAt: string; kind?: "basit" | "salon"; contractNo?: string | null }
 interface Template { id: string; title: string }
-const STATUS: Record<Contract["status"], string> = { taslak: "Taslak", imzalandi: "İmzalandı", iptal: "İptal" };
+const STATUS: Record<Contract["status"], string> = { taslak: "Taslak", imzalandi: "İmzalandı", iptal: "İptal", imza_bekliyor: "İmza bekliyor", kismen_imzalandi: "Kısmen imzalandı", tamamlandi: "Tamamlandı" };
 const DAY = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Istanbul" });
 
 export function CustomerContracts({ tenantId, phone, isOwner }: { tenantId: string; phone: string; isOwner: boolean }) {
@@ -72,7 +72,7 @@ export function CustomerContracts({ tenantId, phone, isOwner }: { tenantId: stri
           <label className="ap-field">Başlık<input className="ap-input" value={editing.title} maxLength={120} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></label>
           <label className="ap-field">Durum
             <select className="ap-input" value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as Contract["status"] })}>
-              {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {(["taslak", "imzalandi", "iptal"] as const).map((k) => <option key={k} value={k}>{STATUS[k]}</option>)}
             </select>
           </label>
         </div>
@@ -107,10 +107,15 @@ export function CustomerContracts({ tenantId, phone, isOwner }: { tenantId: stri
         <ul className="ca-list">
           {items.map((c) => (
             <li key={c.id} className="ca-row">
-              <span className="ca-row__main"><strong>{c.title}</strong><span>{DAY.format(new Date(c.createdAt))} · {STATUS[c.status]}</span></span>
+              <span className="ca-row__main"><strong>{c.title}</strong><span>{c.contractNo ? `No ${c.contractNo} · ` : ""}{DAY.format(new Date(c.createdAt))} · {STATUS[c.status] ?? c.status}</span></span>
               <span className="ct-actions">
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(c)}>Düzenle</button>
-                <a className="btn btn--ghost btn--sm" href={`/panel/${tenantId}/sozlesme/${c.id}`} target="_blank" rel="noopener noreferrer">Yazdır</a>
+                {c.kind === "salon" ? (
+                  // Salon sözleşmeleri sözleşme modülünde yönetilir (imzalı içerik değiştirilemez).
+                  <a className="btn btn--ghost btn--sm" href={`/panel/${tenantId}/sozlesmeler/${c.id}`}>Aç</a>
+                ) : <>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(c)}>Düzenle</button>
+                  <a className="btn btn--ghost btn--sm" href={`/panel/${tenantId}/sozlesme/${c.id}`} target="_blank" rel="noopener noreferrer">Yazdır</a>
+                </>}
               </span>
             </li>
           ))}

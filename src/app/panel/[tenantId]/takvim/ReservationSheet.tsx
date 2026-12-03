@@ -29,6 +29,9 @@ export function ReservationSheet({ tenantId, id, slot, catalog, onClose }: { ten
   const [eventType, setEventType] = useState("dugun");
   const [seating, setSeating] = useState("");
   const [note, setNote] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
+  const [contract, setContract] = useState<{ id: string; no: string; status: string } | null | "none" | "hidden">("hidden");
   const [packageId, setPackageId] = useState("");
   const [hallFee, setHallFee] = useState("");
   const [pp, setPp] = useState("");
@@ -45,6 +48,7 @@ export function ReservationSheet({ tenantId, id, slot, catalog, onClose }: { ten
   function fill(r: Reservation) {
     setRes(r);
     setCoupleName(r.coupleName); setPhone(r.phone); setGuests(r.guestCount ? String(r.guestCount) : ""); setEventType(r.eventType); setSeating(r.seating);
+    setStartTime(r.startTime); setEndTime(r.endTime);
     setNote(r.note); setPackageId(r.packageId ?? ""); setHallFee(r.hallFeeTl ? String(r.hallFeeTl) : ""); setPp(r.ppPriceTl ? String(r.ppPriceTl) : "");
     setDiscount(r.discountTl ? String(r.discountTl) : ""); setOption(r.paymentOption); setDeposit(r.depositTl ? String(r.depositTl) : "");
     setSubs(Object.fromEntries(r.items.filter((i) => i.mode === "ikame" && i.replacesItemId && i.itemId).map((i) => [i.replacesItemId!, i.itemId!])));
@@ -55,6 +59,17 @@ export function ReservationSheet({ tenantId, id, slot, catalog, onClose }: { ten
     const r = await fetch(`${base}/reservations/${rid}`, { cache: "no-store" });
     if (r.ok) fill(((await r.json()) as { item: Reservation }).item);
     setLoading(false);
+    // Sözleşme durumu (yalnızca sözleşme yetkisi olan üyelerde görünür).
+    const c = await fetch(`${base}/contracts?rezervasyon=${rid}`, { cache: "no-store" }).catch(() => null);
+    if (!c || !c.ok) { setContract("hidden"); return; }
+    const items = ((await c.json()) as { items: Array<{ id: string; no: string; status: string; superseded: boolean }> }).items.filter((x) => !x.superseded && x.status !== "iptal");
+    setContract(items[0] ? { id: items[0].id, no: items[0].no, status: items[0].status } : "none");
+  }
+  async function makeContract() {
+    if (!res) return;
+    const r = await call(`${base}/contracts`, "POST", { reservationId: res.id });
+    if (!r.ok) { setMsg({ ok: false, text: r.j.error === "contract_exists" ? "Bu rezervasyonun açık bir sözleşmesi var." : r.j.fields?.includes("customerPhone") ? "Sözleşme için rezervasyonda geçerli bir cep telefonu olmalı." : "Sözleşme oluşturulamadı." }); return; }
+    window.location.href = `/panel/${tenantId}/sozlesmeler/${r.j.id}`;
   }
   useEffect(() => { if (id) load(id); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -120,6 +135,7 @@ export function ReservationSheet({ tenantId, id, slot, catalog, onClose }: { ten
   async function save(nextStage: Stage) {
     const body = {
       hallId: slot.hallId, date: slot.date, slot: slot.slot, stage: nextStage, coupleName, phone, guestCount: guests || null, eventType, seating, note,
+      startTime: startTime || null, endTime: endTime || null,
       packageId: packageId || null, hallFeeTl: hallFee || 0, ppPriceTl: pp || 0, discountTl: discount || 0, paymentOption: option,
       depositTl: nextStage === "teklif" ? 0 : deposit || 0, items, extras: extras.filter((e) => e.name.trim()).map((e) => ({ name: e.name, amountTl: e.amountTl || 0 })),
     };
@@ -185,6 +201,8 @@ export function ReservationSheet({ tenantId, id, slot, catalog, onClose }: { ten
                   </select></label>
                   <label className="ap-field">Salon ücreti (TL)<input className="ap-input" value={hallFee} onChange={(e) => setHallFee(e.target.value)} inputMode="decimal" placeholder="0" /></label>
                   <label className="ap-field">Kişi başı menü (TL)<input className="ap-input" value={pp} onChange={(e) => setPp(e.target.value)} inputMode="decimal" placeholder="0" /></label>
+                  <label className="ap-field">Başlangıç saati<input className="ap-input" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} /></label>
+                  <label className="ap-field">Bitiş saati<input className="ap-input" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></label>
                   <label className="ap-field rv-wide">Not<input className="ap-input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Alerji, özel istek, saat akışı…" /></label>
                 </div>
                 <p className="rv-hint">Paket seçilince menü kalemleri işaretlenir. Paket kalemi <b>ikame</b> ile değiştirilebilir (fiyat değişmez); paket dışı kalem <b>ek ücret</b> olarak kişi başı eklenir.</p>
@@ -351,6 +369,23 @@ export function ReservationSheet({ tenantId, id, slot, catalog, onClose }: { ten
                     </div>
                   )}
                   {res.customerPhone && <a className="rv-link" href={`/panel/${tenantId}/musteriler/${res.customerPhone}`}>Müşteri kartını aç →</a>}
+                </div>
+              )}
+              {res && stage !== "teklif" && !cancelled && contract !== "hidden" && (
+                <div className="rv-card">
+                  <h3>Sözleşme</h3>
+                  {contract === "none" ? (
+                    <>
+                      <p className="rv-hint">Bu rezervasyon için sözleşme yok. Müşteri, organizasyon ve ödeme bilgileri otomatik aktarılır.</p>
+                      <button type="button" className="btn btn--primary btn--sm" disabled={busy || dirtyPrice} onClick={makeContract}>Sözleşme oluştur</button>
+                      {dirtyPrice && <p className="rv-hint">Önce değişiklikleri kaydedin.</p>}
+                    </>
+                  ) : contract && (
+                    <a className="vc-row" href={`/panel/${tenantId}/sozlesmeler/${contract.id}`}>
+                      <span className="vc-stage vc-stage--kesin">{({ taslak: "Taslak", imza_bekliyor: "İmza bekliyor", kismen_imzalandi: "Kısmen imzalandı", imzalandi: "İmzalandı", tamamlandi: "Tamamlandı" } as Record<string, string>)[contract.status] ?? contract.status}</span>
+                      <b>No {contract.no}</b><span aria-hidden="true">›</span>
+                    </a>
+                  )}
                 </div>
               )}
               {res && (

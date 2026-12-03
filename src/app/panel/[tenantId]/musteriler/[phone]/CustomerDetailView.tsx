@@ -14,9 +14,9 @@ import type { InstallmentPlan as Plan } from "@/lib/installments";
 import { InstallmentPlan } from "./InstallmentPlan";
 import { StaffAvatar } from "@/components/staff-avatar";
 
-interface Detail { phone: string; name: string; email: string; birthDate: string | null; gender: string; photo: string | null; createdAt: string | null; note: string; eventDate: string | null; venue: string; tags: string[]; history: Array<{ id: string; serviceName: string; startsAt: string; status: string; staffId: string | null }> }
+interface Detail { phone: string; name: string; email: string; birthDate: string | null; gender: string; photo: string | null; createdAt: string | null; note: string; eventDate: string | null; venue: string; tags: string[]; tcMasked?: string; address?: string; history: Array<{ id: string; serviceName: string; startsAt: string; status: string; staffId: string | null }> }
 interface Account { balanceTl: number; open: Array<{ kind: string; id: string; title: string; date: string; totalTl: number; paidTl: number; balanceTl: number }>; sales: Array<{ id: string; date: string; totalTl: number }>; payments: Array<{ kind: string; title: string; amountTl: number; method: string; at: string }> }
-interface Contract { id: string; title: string; status: "taslak" | "imzalandi" | "iptal"; createdAt: string; updatedAt: string }
+interface Contract { id: string; title: string; status: "taslak" | "imzalandi" | "iptal" | "imza_bekliyor" | "kismen_imzalandi" | "tamamlandi"; createdAt: string; updatedAt: string }
 type Tab = "genel" | "randevu" | "finans" | "sozlesme";
 
 const TL = (n: number) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(n);
@@ -57,7 +57,7 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
   const now = Date.now();
   const upcoming = d.history.filter((h) => h.status === "onaylandi" && new Date(h.startsAt).getTime() > now).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const next = upcoming[0];
-  const signed = contracts.find((c) => c.status === "imzalandi");
+  const signed = contracts.find((c) => c.status === "imzalandi" || c.status === "tamamlandi");
   const billed = account.open.reduce((a, o) => a + o.totalTl, 0);
   const paid = account.open.reduce((a, o) => a + o.paidTl, 0);
   const pct = billed > 0 ? Math.round((paid / billed) * 100) : 0;
@@ -284,7 +284,7 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
       )}
 
       {editing && <CustomerEditSheet tenantId={tenantId} isOwner={isOwner} maskPhones={maskPhones} onClose={() => setEditing(false)}
-        data={{ phone: d.phone, name: d.name, email: d.email, birthDate: d.birthDate, gender: d.gender, photo: d.photo, eventDate: d.eventDate, venue: d.venue, tags: d.tags }} />}
+        data={{ phone: d.phone, name: d.name, email: d.email, birthDate: d.birthDate, gender: d.gender, photo: d.photo, eventDate: d.eventDate, venue: d.venue, tags: d.tags, tcMasked: d.tcMasked, address: d.address }} />}
     </div>
   );
 }

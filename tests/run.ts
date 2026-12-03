@@ -1180,6 +1180,117 @@ test("period comparison: current vs previous vs last year; venue occupancy and c
   assert.equal(c.months[2].lastYear, 500);
 });
 
+// Geçerli, küçük bir PNG (imza görseli) üretir.
+function testPng(seed: number): string {
+  const zlib = require("node:zlib") as typeof import("node:zlib");
+  const w = 120, h = 40;
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; for (let x = 0; x < w; x++) { const o = y * (w * 4 + 1) + 1 + x * 4; const v = (x * 7 + y * 13 + seed * 31) % 256; raw[o] = v; raw[o + 1] = 255 - v; raw[o + 2] = (v * 3) % 256; raw[o + 3] = 255; } }
+  const chunk = (type: string, data: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(td) >>> 0); return Buffer.concat([len, td, crc]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw, { level: 0 })), chunk("IEND", Buffer.alloc(0))]);
+  return `data:image/png;base64,${png.toString("base64")}`;
+}
+
+test("venue contracts: snapshot from reservation, tenant isolation, digital signing with content hash, signed PDF, revision, wet scan, template versions", async () => {
+  const vb = await import("../src/lib/venue-booking");
+  const vc = await import("../src/lib/venue-contracts");
+  await seedBookable("vk-1", 0, true); await setSector("vk-1", "dugun-salonu");
+  await seedBookable("vk-2", 0, true); await setSector("vk-2", "dugun-salonu");
+  await withTenant(db, "vk-1", (tx) => tx.query("INSERT INTO customer_profiles (tenant_id, customer_phone, name, tc_no, address) VALUES ('vk-1', '905321230000', 'Şule & Ömer Çağlar', '12345678901', 'Gül Sok. 3, İzmir') ON CONFLICT DO NOTHING"));
+  const rid = await vb.saveReservation(db, "vk-1", null, { date: "2027-08-21", slot: "gece", stage: "kesin", coupleName: "Şule & Ömer Çağlar", phone: "05321230000", guestCount: 250, hallFeeTl: 100000, depositTl: 30000 }, "x");
+  // Teklif aşamasındaki rezervasyondan sözleşme olmaz.
+  const offer = await vb.saveReservation(db, "vk-1", null, { date: "2027-08-22", slot: "gece", stage: "teklif", coupleName: "Teklif Çifti", phone: "05321230001", hallFeeTl: 1 }, "x");
+  await expectAppError(vc.createVenueContract(db, "vk-1", { reservationId: offer }), 409, "reservation_is_offer");
+
+  const tpls = await vc.listContractTemplates(db, "vk-1");
+  assert.equal(tpls.length, 1, "varsayılan düğün şablonu");
+  assert.equal(tpls[0].version, 1);
+  const id = await vc.createVenueContract(db, "vk-1", { reservationId: rid, signMethod: "dijital" }, "x");
+  await expectAppError(vc.createVenueContract(db, "vk-1", { reservationId: rid }), 409, "contract_exists");
+  let d = await vc.getVenueContract(db, "vk-1", id);
+  const res = await vb.getReservation(db, "vk-1", rid);
+  assert.equal(d.no, res.contractNo, "sözleşme no rezervasyonla aynı");
+  assert.equal(d.snapshot.customer.tc, "123******01", "T.C. panelde maskeli");
+  assert.equal(d.snapshot.finance.totalTl, 100000);
+  assert.equal(d.snapshot.finance.paidTl, 30000);
+  assert.equal(d.status, "taslak");
+  assert.ok(d.doc.blocks.some((b) => b.type === "clause" && b.text.includes("Şule & Ömer Çağlar")), "değişkenler dolduruldu");
+  // İzolasyon: başka işletme göremez; bağlantı da başka işletme adıyla açılmaz.
+  await expectAppError(vc.getVenueContract(db, "vk-2", id), 404, "not_found");
+  await expectAppError(vc.sendVenueContract(db, "vk-2", id), 404, "not_found");
+
+  // Şablon: taslak kaydı sürümü değiştirmez; yayın yeni sürüm açar, mevcut sözleşme eski sürümde kalır.
+  const tl = { ...tpls[0].layout, title: "Yeni Başlık" };
+  assert.equal((await vc.saveContractTemplate(db, "vk-1", tpls[0].id, { layout: tl, eventType: "dugun" }, "x")).version, 1);
+  assert.equal((await vc.saveContractTemplate(db, "vk-1", tpls[0].id, { layout: tl, eventType: "dugun", publish: true }, "x")).version, 2);
+  d = await vc.getVenueContract(db, "vk-1", id);
+  assert.equal(d.templateVersion, 1);
+  assert.equal(d.doc.title, "Düğün Sözleşmesi");
+
+  // Dijital imza
+  const sent = await vc.sendVenueContract(db, "vk-1", id, "x");
+  assert.ok(sent.token && sent.token.length >= 40);
+  await expectAppError(vc.refreshVenueContract(db, "vk-1", id, {}, "x"), 409, "locked");
+  assert.equal(await vc.getForSigning(db, "vk-1", "yanlis-token-yanlis-token-yanlis-token-yanlis"), null);
+  assert.equal(await vc.getForSigning(db, "vk-2", sent.token!), null);
+  const view = await vc.getForSigning(db, "vk-1", sent.token!);
+  assert.ok(view && view.contentHash.length === 64);
+  await expectAppError(vc.signAsCustomer(db, "vk-1", sent.token!, { name: "Şule Çağlar", image: testPng(1), consent: true, contentHash: "0".repeat(64) }, "1.2.3.4", "ua"), 409, "content_changed");
+  await expectAppError(vc.signAsCustomer(db, "vk-1", sent.token!, { name: "Şule Çağlar", image: testPng(1), consent: false, contentHash: view!.contentHash }, "1.2.3.4", "ua"), 422, "validation");
+  await vc.signAsCustomer(db, "vk-1", sent.token!, { name: "Şule Çağlar", image: testPng(1), consent: true, contentHash: view!.contentHash }, "1.2.3.4", "ua");
+  assert.equal((await vc.getVenueContract(db, "vk-1", id)).status, "kismen_imzalandi");
+  await expectAppError(vc.signAsCustomer(db, "vk-1", sent.token!, { name: "Şule Çağlar", image: testPng(1), consent: true, contentHash: view!.contentHash }, "1.2.3.4", "ua"), 409, "already_signed");
+  await vc.signAsBusiness(db, "vk-1", id, { name: "Salon Yetkilisi", image: testPng(2) }, "owner-1", "5.6.7.8", "ua");
+  d = await vc.getVenueContract(db, "vk-1", id);
+  assert.equal(d.status, "imzalandi");
+  assert.equal(d.signatures.length, 2);
+  assert.ok(d.signatures.every((s) => s.contentHash === d.contentHash), "imzalar içerik özetine bağlı");
+  const pdfDoc = d.documents.find((x) => x.kind === "imzali_pdf");
+  assert.ok(pdfDoc && pdfDoc.sha256.length === 64, "imzalı PDF saklandı");
+  const pdf = await vc.contractPdfFor(db, "vk-1", id);
+  assert.equal(Buffer.from(pdf.bytes.subarray(0, 4)).toString("latin1"), "%PDF");
+  assert.equal(await vc.getForSigning(db, "vk-1", sent.token!), null, "imzadan sonra bağlantı kapanır");
+  await expectAppError(vc.sendVenueContract(db, "vk-1", id), 409, "locked");
+
+  // Revizyon: imzalı sözleşme kalır, yeni taslak açılır.
+  const nid = await vc.reviseVenueContract(db, "vk-1", id, "x");
+  const nd = await vc.getVenueContract(db, "vk-1", nid);
+  assert.equal(nd.status, "taslak");
+  assert.equal(nd.revisionNo, 2);
+  assert.equal(nd.no, `${d.no}/R2`);
+  assert.equal(nd.templateVersion, 2, "revizyon şablonun son sürümünü alır");
+  const old = await vc.getVenueContract(db, "vk-1", id);
+  assert.equal(old.status, "imzalandi");
+  assert.equal(old.supersededBy, nid);
+  await expectAppError(vc.reviseVenueContract(db, "vk-1", id), 409, "superseded");
+
+  // Islak imza: taranmış belge yüklenince imzalandı.
+  await vc.refreshVenueContract(db, "vk-1", nid, { signMethod: "islak" }, "x");
+  await vc.sendVenueContract(db, "vk-1", nid, "x");
+  const fake = `data:application/pdf;base64,${Buffer.from("%PDF-1.4\n" + "x".repeat(200)).toString("base64")}`;
+  await expectAppError(vc.uploadWetScan(db, "vk-1", nid, { dataUrl: `data:image/png;base64,${Buffer.from("x".repeat(200)).toString("base64")}` }), 422, "validation");
+  await vc.uploadWetScan(db, "vk-1", nid, { dataUrl: fake, fileName: "imzali tarama.pdf" }, "x");
+  const wd = await vc.getVenueContract(db, "vk-1", nid);
+  assert.equal(wd.status, "imzalandi");
+  assert.equal(wd.documents[0].kind, "islak_tarama");
+  await vc.completeVenueContract(db, "vk-1", nid, "x");
+  assert.equal((await vc.getVenueContract(db, "vk-1", nid)).status, "tamamlandi");
+  assert.ok(wd.events.length >= 3, "işlem geçmişi");
+  // Liste filtreleri
+  assert.equal((await vc.listVenueContracts(db, "vk-1", { q: "Şule" })).length, 2);
+  assert.equal((await vc.listVenueContracts(db, "vk-1", { status: "tamamlandi" })).length, 1);
+  assert.equal((await vc.listVenueContracts(db, "vk-2", {})).length, 0);
+  // Eski basit sözleşme ekranı salon sözleşmesini değiştiremez.
+  const ct = await import("../src/lib/contracts");
+  await expectAppError(ct.updateContract(db, "vk-1", id, { title: "Değişti", body: "x", status: "taslak" }), 409, "managed_contract");
+  // Türkçe karakterli PDF üretimi
+  const lay = await import("../src/lib/contract-layout");
+  const pdfMod = await import("../src/lib/contract-pdf");
+  const bytes = await pdfMod.contractPdf(lay.renderDoc(lay.defaultLayout("Kına Gecesi Sözleşmesi"), lay.sampleSnapshot({ name: "Çağrı Düğün Salonu", address: "İğdır", phone: "0", logo: null })));
+  assert.ok(bytes.length > 5000);
+});
+
 test("venue inquiries: only published venues accept requests; validation and status updates", async () => {
   const v = await import("../src/lib/venue");
   await seedBookable("vi-1", 0, false);

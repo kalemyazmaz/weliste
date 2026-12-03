@@ -19,6 +19,7 @@ export const MODULES = [
   { key: "org_tasks", label: "Görev listesi", desc: "Her etkinlik için yapılacaklar listesi ve ilerleme takibi.", def: true, sectors: ["organizasyon"] as SectorKey[] },
   { key: "org_budget", label: "Etkinlik bütçesi", desc: "Etkinlik bütçesi, giderler ve ödenen / bekleyen tutarlar.", def: true, sectors: ["organizasyon"] as SectorKey[] },
   { key: "venue_suppliers", label: "Tedarikçiler", desc: "Müzik, fotoğraf, çiçek ve yemek gibi düğün tedarikçilerinin listesi.", def: true, sectors: ["dugun-salonu"] as SectorKey[] },
+  { key: "venue_contracts", label: "Sözleşme yönetimi", desc: "Şablonlu sözleşme, PDF, dijital ve ıslak imza takibi.", def: true, sectors: ["dugun-salonu"] as SectorKey[] },
   { key: "venue_share", label: "Paylaşım linkleri", desc: "Müsaitlik takvimini kimlik bilgisi olmadan çiftlerle paylaşan linkler.", def: true, sectors: ["dugun-salonu"] as SectorKey[] },
   { key: "bridal_files", label: "Gelin dosyaları", desc: "Gelin ve davet müşterileri: düğün tarihi, deneme, paket ve durum takibi.", def: true, sectors: ["sac-makyaj"] as SectorKey[] },
   { key: "albums", label: "Albüm tasarımı", desc: "Yüksek çözünürlüklü albüm mizanpajı, cilt seçimi, baskı kontrolü ve müşteri önizlemesi.", def: true, sectors: ["fotografci"] as SectorKey[] },

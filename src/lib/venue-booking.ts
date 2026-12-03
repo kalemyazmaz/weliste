@@ -24,7 +24,7 @@ export interface Reservation {
   eventType: string; seating: string; coupleName: string; phone: string; customerPhone: string | null; guestCount: number | null; note: string;
   packageId: string | null; packageName: string; hallFeeTl: number; ppPriceTl: number; discountTl: number; paymentOption: PaymentOption;
   items: ReservationItem[]; extras: Array<{ name: string; amountTl: number }>;
-  quote: Quote; priceTl: number; depositTl: number; paidTl: number; balanceTl: number; payments: ReservationPayment[]; createdAt: string;
+  quote: Quote; priceTl: number; depositTl: number; paidTl: number; balanceTl: number; payments: ReservationPayment[]; createdAt: string; startTime: string; endTime: string;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -164,7 +164,7 @@ export async function deletePackage(db: Db, tenantId: string, id: string, actor?
 }
 
 // ---------- Rezervasyon ----------
-async function nextContractNo(tx: Queryable, tenantId: string): Promise<string> {
+export async function nextContractNo(tx: Queryable, tenantId: string): Promise<string> {
   await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`venue-contract:${tenantId}`]);
   const year = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul", year: "numeric" }).format(new Date());
   const r = await tx.query<{ n: number }>(
@@ -174,7 +174,7 @@ async function nextContractNo(tx: Queryable, tenantId: string): Promise<string> 
   return `${year}-${String(r.rows[0].n + 1).padStart(3, "0")}`;
 }
 
-async function readReservation(tx: Queryable, id: string): Promise<Reservation | null> {
+export async function readReservation(tx: Queryable, id: string): Promise<Reservation | null> {
   const r = await tx.query<Record<string, unknown>>(
     `SELECT s.*, s.session_date::text AS d, s.created_at::text AS c, h.name AS hall_name,
             s.price_tl::float8 AS price, s.deposit_tl::float8 AS deposit, s.hall_fee_tl::float8 AS hall_fee, s.pp_price_tl::float8 AS pp,
@@ -206,6 +206,7 @@ async function readReservation(tx: Queryable, id: string): Promise<Reservation |
     packageId: x.package_id ? String(x.package_id) : null, packageName: String(x.package_name), hallFeeTl: Number(x.hall_fee), ppPriceTl: Number(x.pp),
     discountTl: Number(x.discount), paymentOption: x.payment_option as PaymentOption, items: its, extras: exs, quote, priceTl,
     depositTl: Number(x.deposit), paidTl, balanceTl: r2(Math.max(0, priceTl - paidTl)), payments, createdAt: String(x.c),
+    startTime: x.start_time ? String(x.start_time).slice(0, 5) : "", endTime: x.end_time ? String(x.end_time).slice(0, 5) : "",
   };
 }
 
@@ -245,6 +246,11 @@ export async function saveReservation(db: Db, tenantId: string, id: string | nul
   const guests = count(b.guestCount);
   if (guests === undefined) bad.push("guestCount");
   const note = str(b.note, 1000);
+  // Etkinlik saatleri (isteğe bağlı, SS:DD); boşsa sözleşmede ayardaki seans saatleri kullanılır.
+  const tm = (v: unknown) => (v === undefined || v === null || v === "" ? null : typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined);
+  const startTime = tm(b.startTime), endTime = tm(b.endTime);
+  if (startTime === undefined) bad.push("startTime");
+  if (endTime === undefined) bad.push("endTime");
   const discount = money(b.discountTl, 0);
   if (discount === null) bad.push("discountTl");
   const deposit = money(b.depositTl, 0);
@@ -314,10 +320,10 @@ export async function saveReservation(db: Db, tenantId: string, id: string | nul
         const hallId = await resolveHall(tx, tenantId, b.hallId);
         await tx.query(
           `INSERT INTO venue_sessions (id, tenant_id, hall_id, session_date, slot, couple_name, phone, guest_count, price_tl, deposit_tl, note, stage, event_type, seating,
-             package_id, package_name, hall_fee_tl, pp_price_tl, extras_tl, list_tl, discount_tl, payment_option, pesin_discount_tl, priced, contract_no)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,true,$24)`,
+             package_id, package_name, hall_fee_tl, pp_price_tl, extras_tl, list_tl, discount_tl, payment_option, pesin_discount_tl, priced, contract_no, start_time, end_time)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,true,$24,$25,$26)`,
           [newId, tenantId, hallId, date, slot, coupleName, ph, guests ?? null, q.totalTl, deposit, note, stage, eventType, seating,
-            packageId, pkg?.name ?? "", hallFee, pp, r2(q.menuExtraTl + q.extrasTl), q.listTl, q.discountTl, paymentOption, q.pesinDiscountTl, await nextContractNo(tx, tenantId)],
+            packageId, pkg?.name ?? "", hallFee, pp, r2(q.menuExtraTl + q.extrasTl), q.listTl, q.discountTl, paymentOption, q.pesinDiscountTl, await nextContractNo(tx, tenantId), startTime, endTime],
         );
       } else {
         const cur = await tx.query<{ status: string; contract_no: string | null; paid: string }>(
@@ -329,10 +335,10 @@ export async function saveReservation(db: Db, tenantId: string, id: string | nul
         await tx.query(
           `UPDATE venue_sessions SET couple_name = $2, phone = $3, guest_count = $4, price_tl = $5, deposit_tl = $6, note = $7, stage = $8, event_type = $9, seating = $10,
              package_id = $11, package_name = $12, hall_fee_tl = $13, pp_price_tl = $14, extras_tl = $15, list_tl = $16, discount_tl = $17, payment_option = $18,
-             pesin_discount_tl = $19, priced = true, contract_no = COALESCE(contract_no, $20), updated_at = now()
+             pesin_discount_tl = $19, priced = true, contract_no = COALESCE(contract_no, $20), start_time = $21, end_time = $22, updated_at = now()
            WHERE id = $1`,
           [id, coupleName, ph, guests ?? null, q.totalTl, deposit, note, stage, eventType, seating, packageId, pkg?.name ?? "", hallFee, pp,
-            r2(q.menuExtraTl + q.extrasTl), q.listTl, q.discountTl, paymentOption, q.pesinDiscountTl, cur.rows[0].contract_no ? null : await nextContractNo(tx, tenantId)],
+            r2(q.menuExtraTl + q.extrasTl), q.listTl, q.discountTl, paymentOption, q.pesinDiscountTl, cur.rows[0].contract_no ? null : await nextContractNo(tx, tenantId), startTime, endTime],
         );
         await tx.query("DELETE FROM venue_session_items WHERE session_id = $1", [id]);
         await tx.query("DELETE FROM venue_session_extras WHERE session_id = $1", [id]);

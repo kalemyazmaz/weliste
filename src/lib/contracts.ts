@@ -12,7 +12,7 @@ import { CONTRACT_FIELDS, DEFAULT_CONTRACT_BODY, DEFAULT_CONTRACT_TITLE, fillCon
 
 export { CONTRACT_FIELDS };
 export interface ContractTemplate { id: string; title: string; body: string; updatedAt: string }
-export interface CustomerContract { id: string; customerPhone: string; title: string; body: string; status: "taslak" | "imzalandi" | "iptal"; createdAt: string; updatedAt: string }
+export interface CustomerContract { id: string; customerPhone: string; title: string; body: string; status: "taslak" | "imzalandi" | "iptal" | "imza_bekliyor" | "kismen_imzalandi" | "tamamlandi"; createdAt: string; updatedAt: string; kind: "basit" | "salon"; contractNo: string | null }
 const STATUSES = ["taslak", "imzalandi", "iptal"] as const;
 
 function parseText(b: Record<string, unknown>): { title: string; body: string } {
@@ -29,15 +29,16 @@ const toTemplate = (x: Record<string, unknown>): ContractTemplate => ({ id: Stri
 const toContract = (x: Record<string, unknown>): CustomerContract => ({
   id: String(x.id), customerPhone: String(x.customer_phone), title: String(x.title), body: String(x.body), status: x.status as CustomerContract["status"],
   createdAt: new Date(x.created_at as string).toISOString(), updatedAt: new Date(x.updated_at as string).toISOString(),
+  kind: x.kind === "salon" ? "salon" : "basit", contractNo: x.contract_no ? String(x.contract_no) : null,
 });
 
 // Şablonlar. Hiç şablon yoksa varsayılan bir hizmet sözleşmesi oluşturulur.
 export async function listTemplates(db: Db, tenantId: string): Promise<ContractTemplate[]> {
   return withTenant(db, tenantId, async (tx) => {
-    let r = await tx.query<Record<string, unknown>>("SELECT id, title, body, updated_at FROM contract_templates ORDER BY created_at");
+    let r = await tx.query<Record<string, unknown>>("SELECT id, title, body, updated_at FROM contract_templates WHERE kind = 'basit' ORDER BY created_at");
     if (!r.rows.length) {
       await tx.query("INSERT INTO contract_templates (id, tenant_id, title, body) VALUES ($1, $2, $3, $4)", [randomUUID(), tenantId, DEFAULT_CONTRACT_TITLE, DEFAULT_CONTRACT_BODY]);
-      r = await tx.query<Record<string, unknown>>("SELECT id, title, body, updated_at FROM contract_templates ORDER BY created_at");
+      r = await tx.query<Record<string, unknown>>("SELECT id, title, body, updated_at FROM contract_templates WHERE kind = 'basit' ORDER BY created_at");
     }
     return r.rows.map(toTemplate);
   });
@@ -47,10 +48,10 @@ export async function saveTemplate(db: Db, tenantId: string, id: string | null, 
   const { title, body } = parseText((raw ?? {}) as Record<string, unknown>);
   return withTenant(db, tenantId, async (tx) => {
     if (id) {
-      const r = await tx.query("UPDATE contract_templates SET title = $2, body = $3, updated_at = now() WHERE id = $1 RETURNING id", [id, title, body]);
+      const r = await tx.query("UPDATE contract_templates SET title = $2, body = $3, updated_at = now() WHERE id = $1 AND kind = 'basit' RETURNING id", [id, title, body]);
       if (!r.rows.length) throw new AppError(404, "not_found");
     } else {
-      const n = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM contract_templates");
+      const n = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM contract_templates WHERE kind = 'basit'");
       if (n.rows[0].n >= 20) throw new AppError(422, "validation", ["limit"]);
       id = randomUUID();
       await tx.query("INSERT INTO contract_templates (id, tenant_id, title, body) VALUES ($1, $2, $3, $4)", [id, tenantId, title, body]);
@@ -62,7 +63,7 @@ export async function saveTemplate(db: Db, tenantId: string, id: string | null, 
 
 export async function deleteTemplate(db: Db, tenantId: string, id: string, actor?: string): Promise<void> {
   await withTenant(db, tenantId, async (tx) => {
-    const r = await tx.query("DELETE FROM contract_templates WHERE id = $1 RETURNING title", [id]);
+    const r = await tx.query("DELETE FROM contract_templates WHERE id = $1 AND kind = 'basit' RETURNING title", [id]);
     if (!r.rows.length) throw new AppError(404, "not_found");
     await audit(tx, tenantId, actor, "contract_template.delete", id, {});
   });
@@ -122,7 +123,7 @@ export async function createCustomerContract(db: Db, tenantId: string, rawPhone:
   if (!templateId) throw new AppError(422, "validation", ["templateId"]);
   return withTenant(db, tenantId, async (tx) => {
     if (!(await visibleTo(tx, phone, scope))) throw new AppError(404, "not_found");
-    const t = await tx.query<Record<string, unknown>>("SELECT id, title, body FROM contract_templates WHERE id = $1", [templateId]);
+    const t = await tx.query<Record<string, unknown>>("SELECT id, title, body FROM contract_templates WHERE id = $1 AND kind = 'basit'", [templateId]);
     if (!t.rows.length) throw new AppError(422, "validation", ["templateId"]);
     const values = await fieldValues(tx, tenantId, phone, scope);
     const id = randomUUID();
@@ -164,7 +165,8 @@ export async function updateContract(db: Db, tenantId: string, id: string, raw: 
   const status = typeof b.status === "string" ? b.status : "taslak";
   if (!(STATUSES as readonly string[]).includes(status)) throw new AppError(422, "validation", ["status"]);
   await withTenant(db, tenantId, async (tx) => {
-    await loadVisible(tx, id, scope);
+    const row = await loadVisible(tx, id, scope);
+    if (row.kind === "salon") throw new AppError(409, "managed_contract"); // salon sözleşmeleri sözleşme modülünden yönetilir
     await tx.query("UPDATE customer_contracts SET title = $2, body = $3, status = $4, updated_at = now() WHERE id = $1", [id, title, body, status]);
     await audit(tx, tenantId, actor, "contract.update", id, { status });
   });
@@ -172,7 +174,8 @@ export async function updateContract(db: Db, tenantId: string, id: string, raw: 
 
 export async function deleteContract(db: Db, tenantId: string, id: string, actor?: string, scope: Scope = ALL_SCOPE): Promise<void> {
   await withTenant(db, tenantId, async (tx) => {
-    await loadVisible(tx, id, scope);
+    const row = await loadVisible(tx, id, scope);
+    if (row.kind === "salon") throw new AppError(409, "managed_contract");
     await tx.query("DELETE FROM customer_contracts WHERE id = $1", [id]);
     await audit(tx, tenantId, actor, "contract.delete", id, {});
   });

@@ -9,7 +9,7 @@ import { maskPhone } from "@/lib/phone-mask";
 // Müşteriyi düzenle (Stitch mobil düzenleme pencereleri düzeninde): kişi bilgileri, düğün/etkinlik, diğer bilgiler.
 // Detay sayfasından açılır; masaüstünde sağ çekmece, mobilde tam ekran.
 
-interface EditData { phone: string; name: string; email: string; birthDate: string | null; gender: string; photo: string | null; eventDate: string | null; venue: string; tags: string[] }
+interface EditData { phone: string; name: string; email: string; birthDate: string | null; gender: string; photo: string | null; eventDate: string | null; venue: string; tags: string[]; tcMasked?: string; address?: string }
 
 export function CustomerEditSheet({ tenantId, data, isOwner, maskPhones, onClose }: { tenantId: string; data: EditData; isOwner: boolean; maskPhones: boolean; onClose: () => void }) {
   const router = useRouter();
@@ -42,12 +42,13 @@ export function CustomerEditSheet({ tenantId, data, isOwner, maskPhones, onClose
       body: JSON.stringify({
         name: f.get("name"), email: f.get("email"), birthDate: f.get("birthDate"), gender: f.get("gender"), photo,
         eventDate: f.get("eventDate") || null, venue: f.get("venue") ?? "", tags: allTags,
+        tcNo: String(f.get("tcNo") ?? ""), address: f.get("address") ?? "",
       }),
     });
     setBusy(false);
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { fields?: string[] };
-      const names: Record<string, string> = { email: "e-posta", birthDate: "doğum tarihi", eventDate: "etkinlik tarihi", venue: "mekân", tags: "etiketler (en fazla 12, her biri 24 karakter)", photo: "fotoğraf" };
+      const names: Record<string, string> = { email: "e-posta", birthDate: "doğum tarihi", eventDate: "etkinlik tarihi", venue: "mekân", tcNo: "T.C. kimlik no", tags: "etiketler (en fazla 12, her biri 24 karakter)", photo: "fotoğraf" };
       setError(body.fields?.length ? `Kontrol edin: ${body.fields.map((x) => names[x] ?? x).join(", ")}.` : "Kaydedilemedi.");
       return;
     }
@@ -78,6 +79,14 @@ export function CustomerEditSheet({ tenantId, data, isOwner, maskPhones, onClose
               <label className="ap-field">Ad soyad<input className="ap-input" name="name" defaultValue={data.name} maxLength={120} placeholder="Zeynep & Caner Aydın" /></label>
               <label className="ap-field">Telefon<input className="ap-input" value={maskPhones ? maskPhone(data.phone) : phoneLabel(data.phone)} readOnly aria-readonly="true" /><small className="ce-hint">Telefon müşterinin kimliğidir; değiştirmek için müşteri listesinden birleştirin.</small></label>
               <label className="ap-field"><span>E-posta <small className="ce-opt">İsteğe bağlı</small></span><input className="ap-input" name="email" type="email" defaultValue={data.email} placeholder="ornek@mail.com" /></label>
+            </section>
+            <section className="dr-sec">
+              <h3 className="dr-sec__title">Sözleşme bilgileri <small className="ce-opt">İsteğe bağlı</small></h3>
+              <div className="dr-grid">
+                <label className="ap-field">T.C. kimlik no<input className="ap-input" name="tcNo" inputMode="numeric" autoComplete="off" maxLength={11} placeholder={data.tcMasked ? `${data.tcMasked} (kayıtlı)` : "11 hane"} /></label>
+                <label className="ap-field">Adres<input className="ap-input" name="address" defaultValue={data.address ?? ""} maxLength={300} placeholder="Açık adres" /></label>
+              </div>
+              <p className="ca-muted">T.C. kimlik numarası panelde maskeli gösterilir; yalnızca sözleşme belgesine tam yazılır. Boş bırakırsanız kayıtlı numara korunur.</p>
             </section>
             <section className="dr-sec">
               <h3 className="dr-sec__title">2. Düğün / etkinlik</h3>
