@@ -359,3 +359,6 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - Var olan bir hesabın şifresine dokunulmaz; o kişi kendi şifresiyle girer. Geçici şifre yenileme yalnızca hesabı başka hiçbir işletmede olmayan, yönetici olmayan personel için yapılır ve açık oturumları kapatır. "Erişimi kaldır" bağlantıyı ve personel üyeliğini siler.
 - Personel kaydında telefon ve e-posta alanları var. Personel düzenleme kaydı artık hesap bağlantısını değiştirmez.
 - Profil fotoğrafı seçilince kare çerçevede sürükleme ve yakınlaştırma ile kırpılır (256×256). Dikey fotoğraflarda varsayılan konum üst kısımdır.
+
+## Başlık yazı tipi (2026-12-03)
+- Kullanıcı kararı: tüm başlıklar Inter (Inter Tight). Fraunces başlıkta kullanılmaz. `design.css` sonunda `body { --font-display: var(--font-sans); }` vitrin fontunu gövde fontuna yönlendirir; yönetim panelindeki "başlık yazı tipi" ayarı bu nedenle sitede etkisizdir. Önceki "Fraunces başlık" notlarının yerine geçer.

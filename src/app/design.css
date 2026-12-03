@@ -3011,3 +3011,7 @@ a.adm-kpi:hover { border-color: var(--plum-700); text-decoration: none; }
 .sa-new { display: grid; gap: 10px; }
 .sa-new .btn { justify-self: start; }
 @media (max-width: 640px) { .sf > .ap-head:not(:has(.ap-head__actions)) { display: none; } }
+
+/* Tüm başlıklar Inter: vitrin (display) fontu da gövde fontuna yönlendirilir.
+   body üzerinde tanımlanır; böylece tema stilinin :root'a yazdığı değeri geçersiz kılar. */
+body { --font-display: var(--font-sans); }
