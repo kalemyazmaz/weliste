@@ -1199,12 +1199,13 @@ test("venue contracts: snapshot from reservation, tenant isolation, digital sign
   await seedBookable("vk-2", 0, true); await setSector("vk-2", "dugun-salonu");
   await withTenant(db, "vk-1", (tx) => tx.query("INSERT INTO customer_profiles (tenant_id, customer_phone, name, tc_no, address) VALUES ('vk-1', '905321230000', 'Şule & Ömer Çağlar', '12345678901', 'Gül Sok. 3, İzmir') ON CONFLICT DO NOTHING"));
   const rid = await vb.saveReservation(db, "vk-1", null, { date: "2027-08-21", slot: "gece", stage: "kesin", coupleName: "Şule & Ömer Çağlar", phone: "05321230000", guestCount: 250, hallFeeTl: 100000, depositTl: 30000 }, "x");
-  // Teklif aşamasındaki rezervasyon için teklif şablonu gerekir (henüz yok).
   const offer = await vb.saveReservation(db, "vk-1", null, { date: "2027-08-22", slot: "gece", stage: "teklif", coupleName: "Teklif Çifti", phone: "05321230001", hallFeeTl: 1 }, "x");
-  await expectAppError(vc.createVenueContract(db, "vk-1", { reservationId: offer }), 422, "validation");
 
   const tpls = await vc.listContractTemplates(db, "vk-1");
-  assert.equal(tpls.length, 1, "varsayılan düğün şablonu");
+  assert.equal((await vc.listContractTemplates(db, "vk-1")).length, 15, "ikinci açılışta tekrar eklenmez");
+  assert.equal(tpls.length, 15, "örnek şablon kütüphanesi ilk kullanımda eklenir");
+  assert.equal(tpls[0].title, "Düğün Sözleşmesi");
+  assert.ok(tpls[0].isDefault);
   assert.equal(tpls[0].version, 1);
   const id = await vc.createVenueContract(db, "vk-1", { reservationId: rid, signMethod: "dijital" }, "x");
   await expectAppError(vc.createVenueContract(db, "vk-1", { reservationId: rid }), 409, "contract_exists");
@@ -1282,9 +1283,9 @@ test("venue contracts: snapshot from reservation, tenant isolation, digital sign
   assert.equal((await vc.listVenueContracts(db, "vk-1", { status: "tamamlandi" })).length, 1);
   assert.equal((await vc.listVenueContracts(db, "vk-2", {})).length, 0);
   // Örnek şablonlar ve belge türleri: teklif aşamasında yalnızca teklif belgesi; protokol birden çok; numaralar türe göre.
-  const added = await vc.addSampleTemplates(db, "vk-1", "x");
-  assert.ok(added >= 14, "örnek şablonlar eklendi");
-  assert.equal(await vc.addSampleTemplates(db, "vk-1", "x"), 0, "tekrar eklenmez");
+  // Elle ekleme ad üzerinden eksikleri tamamlar: testte yeniden adlandırılan Düğün şablonu yeniden eklenir, gerisi zaten var.
+  assert.equal(await vc.addSampleTemplates(db, "vk-1", "x"), 1);
+  assert.equal(await vc.addSampleTemplates(db, "vk-1", "x"), 0);
   const all = await vc.listContractTemplates(db, "vk-1");
   const offerTpl = all.find((t) => t.docType === "teklif")!;
   const protoTpl = all.find((t) => t.title.startsWith("Ek Protokol"))!;

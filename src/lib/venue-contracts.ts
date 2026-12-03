@@ -10,7 +10,7 @@ import { contractPdf } from "./contract-pdf";
 import { canvasSignature, CONSENT_TEXT } from "./signature-provider";
 import { validTc } from "./tc";
 import {
-  defaultLayout, docText, maskTc, parseLayout, renderDoc, sampleSnapshot, CLAUSE_LIBRARY, DOC_TYPES, isDocType,
+  docText, maskTc, parseLayout, renderDoc, sampleSnapshot, CLAUSE_LIBRARY, DOC_TYPES, isDocType,
   type DocType, type Layout, type RDoc, type Snapshot,
 } from "./contract-layout";
 
@@ -153,14 +153,26 @@ async function publishVersion(tx: Queryable, tenantId: string, templateId: strin
   return v;
 }
 
+// İlk kullanımda örnek şablon kütüphanesi (yayınlanmış) bir kez eklenir; Düğün Sözleşmesi varsayılan olur.
 async function ensureTemplates(tx: Queryable, tenantId: string) {
-  const n = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM contract_templates WHERE kind = 'salon'");
-  if (n.rows[0].n > 0) return;
-  const id = randomUUID();
-  const layout = defaultLayout("Düğün Sözleşmesi");
-  await tx.query("INSERT INTO contract_templates (id, tenant_id, title, body, kind, event_type, status, is_default, layout) VALUES ($1, $2, $3, '-', 'salon', 'dugun', 'taslak', true, $4)",
-    [id, tenantId, layout.title, JSON.stringify(layout)]);
-  await publishVersion(tx, tenantId, id, layout.title, layout, null);
+  const seeded = await tx.query<{ s: boolean }>("SELECT samples_seeded AS s FROM contract_settings LIMIT 1");
+  if (seeded.rows[0]?.s) return;
+  await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`contract-samples:${tenantId}`]);
+  const again = await tx.query<{ s: boolean }>("SELECT samples_seeded AS s FROM contract_settings LIMIT 1");
+  if (again.rows[0]?.s) return;
+  const existing = await tx.query<{ title: string; is_default: boolean }>("SELECT title, is_default FROM contract_templates WHERE kind = 'salon'");
+  const have = new Set(existing.rows.map((r) => r.title));
+  const hasDefault = existing.rows.some((r) => r.is_default);
+  for (const p of PRESETS) {
+    if (have.has(p.title) || have.size >= 30) continue;
+    const layout = p.build();
+    const id = randomUUID();
+    await tx.query("INSERT INTO contract_templates (id, tenant_id, title, body, kind, event_type, status, is_default, layout) VALUES ($1, $2, $3, '-', 'salon', $4, 'taslak', $5, $6)",
+      [id, tenantId, p.title, p.eventType, !hasDefault && p.key === "dugun", JSON.stringify(layout)]);
+    await publishVersion(tx, tenantId, id, layout.title, layout, null);
+    have.add(p.title);
+  }
+  await tx.query("INSERT INTO contract_settings (tenant_id, samples_seeded) VALUES ($1, true) ON CONFLICT (tenant_id) DO UPDATE SET samples_seeded = true", [tenantId]);
 }
 
 export async function listContractTemplates(db: Db, tenantId: string): Promise<TemplateRow[]> {

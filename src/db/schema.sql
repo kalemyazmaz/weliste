@@ -1333,3 +1333,5 @@ END $$;
 UPDATE packages SET modules = modules || '["venue_contracts"]'::jsonb WHERE NOT modules ? 'venue_contracts';
 -- Sözleşme belge türü: sözleşme (rezervasyon başına tek açık), teklif, protokol / ek, beyan.
 ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS doc_type text NOT NULL DEFAULT 'sozlesme' CHECK (doc_type IN ('sozlesme', 'teklif', 'protokol', 'beyan'));
+-- Örnek sözleşme şablonları her işletmeye bir kez eklenir (sonradan arşivlenen ya da yeniden adlandırılanlar geri gelmez).
+ALTER TABLE contract_settings ADD COLUMN IF NOT EXISTS samples_seeded boolean NOT NULL DEFAULT false;
