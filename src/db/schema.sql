@@ -1075,3 +1075,33 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
 ALTER TABLE staff ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT '' CHECK (char_length(phone) <= 20);
 ALTER TABLE staff ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '' CHECK (char_length(email) <= 254);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
+
+-- Seanslı takvime eklenen çiftler müşteri kaydına aktarılır (geçerli cep telefonu olanlar; var olan kayıtlara dokunulmaz)
+-- ve kapora kayıtları müşteriye bağlanır. RLS nedeniyle her işletme için kiracı ayarı yapılarak çalışır; tekrar çalışması zararsızdır.
+DO $$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT id FROM tenants LOOP
+    PERFORM set_config('app.tenant_id', t, true);
+    INSERT INTO customer_profiles (tenant_id, customer_phone, name, event_date, venue)
+    SELECT DISTINCT ON (ph) t, ph, left(couple_name, 120), session_date, left(COALESCE(hall, ''), 160)
+    FROM (
+      SELECT s.couple_name, s.session_date, h.name AS hall,
+             CASE WHEN regexp_replace(s.phone, '\D', '', 'g') LIKE '0%' THEN '90' || substr(regexp_replace(s.phone, '\D', '', 'g'), 2)
+                  ELSE regexp_replace(s.phone, '\D', '', 'g') END AS ph
+      FROM venue_sessions s LEFT JOIN venue_halls h ON h.id = s.hall_id
+      WHERE s.tenant_id = t AND s.status = 'aktif'
+    ) x
+    WHERE ph ~ '^905[0-9]{9}$'
+    ORDER BY ph, session_date
+    ON CONFLICT (tenant_id, customer_phone) DO NOTHING;
+    UPDATE ledger_entries l SET customer_phone = x.ph
+    FROM (
+      SELECT id, CASE WHEN regexp_replace(phone, '\D', '', 'g') LIKE '0%' THEN '90' || substr(regexp_replace(phone, '\D', '', 'g'), 2)
+                      ELSE regexp_replace(phone, '\D', '', 'g') END AS ph
+      FROM venue_sessions WHERE tenant_id = t
+    ) x
+    WHERE l.tenant_id = t AND l.venue_session_id = x.id AND l.customer_phone IS NULL AND x.ph ~ '^905[0-9]{9}$';
+  END LOOP;
+  PERFORM set_config('app.tenant_id', '', true);
+END $$;

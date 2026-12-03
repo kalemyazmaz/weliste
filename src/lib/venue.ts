@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Db, withTenant } from "./db";
 import { AppError } from "./errors";
-import { audit, getTenant } from "./service";
+import { audit, getTenant, normalizePhone } from "./service";
 import { moduleAppliesTo, type ModuleKey } from "./module-catalog";
 import { getModules } from "./modules";
 import { nextReceiptNo } from "./ledger";
@@ -171,6 +171,27 @@ async function depositLabel(tx: Queryable, sessionId: string): Promise<{ deposit
   return { deposit: Number(x.deposit), label: `Kapora · ${String(x.couple_name)} · ${String(x.d)} ${x.slot === "gece" ? "gece" : "gündüz"}`.slice(0, 300) };
 }
 
+// Seans müşterisi Müşteriler sayfasında görünsün: geçerli cep telefonu varsa müşteri kaydı açılır (varsa ad, düğün tarihi
+// ve salon yalnızca boşsa doldurulur) ve seansın kapora kaydı bu müşteriye bağlanır.
+async function linkSessionCustomer(tx: Queryable, tenantId: string, sessionId: string): Promise<void> {
+  const r = await tx.query<{ couple_name: string; phone: string; d: string; status: string; hall: string | null }>(
+    `SELECT s.couple_name, s.phone, s.session_date::text AS d, s.status, h.name AS hall
+     FROM venue_sessions s LEFT JOIN venue_halls h ON h.id = s.hall_id WHERE s.id = $1`, [sessionId]);
+  const x = r.rows[0];
+  const ph = x ? normalizePhone(x.phone) : null;
+  if (!x || !ph) return;
+  await tx.query("UPDATE ledger_entries SET customer_phone = $2 WHERE venue_session_id = $1", [sessionId, ph]);
+  if (x.status !== "aktif") return;
+  await tx.query(
+    `INSERT INTO customer_profiles (tenant_id, customer_phone, name, event_date, venue) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (tenant_id, customer_phone) DO UPDATE SET
+       name = CASE WHEN customer_profiles.name = '' THEN EXCLUDED.name ELSE customer_profiles.name END,
+       event_date = COALESCE(customer_profiles.event_date, EXCLUDED.event_date),
+       venue = CASE WHEN customer_profiles.venue = '' THEN EXCLUDED.venue ELSE customer_profiles.venue END`,
+    [tenantId, ph, x.couple_name.slice(0, 120), x.d, (x.hall ?? "").slice(0, 160)],
+  );
+}
+
 export async function createVenueSession(db: Db, tenantId: string, raw: unknown, actor?: string): Promise<string> {
   await requireVenueModule(db, tenantId, "venue_calendar");
   const b = (raw ?? {}) as Record<string, unknown>;
@@ -192,6 +213,7 @@ export async function createVenueSession(db: Db, tenantId: string, raw: unknown,
       );
       const d = await depositLabel(tx, id);
       await syncDeposit(tx, tenantId, id, d.deposit, d.label);
+      await linkSessionCustomer(tx, tenantId, id);
       await audit(tx, tenantId, actor, "venue.session.create", id, { date, slot });
     });
   } catch (err) {
@@ -219,6 +241,7 @@ export async function updateVenueSession(db: Db, tenantId: string, id: string, r
       if (!r.rows.length) throw new AppError(404, "not_found");
       const d = await depositLabel(tx, id);
       await syncDeposit(tx, tenantId, id, d.deposit, d.label); // iptalde kapora kaydı defterde kalır
+      await linkSessionCustomer(tx, tenantId, id);
       await audit(tx, tenantId, actor, "venue.session.update", id, { status: status ?? null });
     });
   } catch (err) {

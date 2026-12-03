@@ -1073,6 +1073,28 @@ test("venue: day and session bookings are unique, cancel frees the slot, deposit
   await expectAppError(v.listVenueSessions(db, "vn-1", "bozuk", "2026-12-31"), 422, "validation");
 });
 
+test("venue: session couple appears in customers with event date and hall, deposit linked; existing profile kept", async () => {
+  const v = await import("../src/lib/venue");
+  const cu = await import("../src/lib/customers");
+  await seedBookable("vc-1", 0, true);
+  await setSector("vc-1", "dugun-salonu");
+  await cu.createCustomer(db, "vc-1", { name: "Elle Girilen", phone: "05330000001" }, "x");
+  await v.createVenueSession(db, "vc-1", { date: "2027-06-12", slot: "gece", coupleName: "Zeynep & Can", phone: "0532 444 55 66", priceTl: 120000, depositTl: 30000 }, "x");
+  await v.createVenueSession(db, "vc-1", { date: "2027-06-13", slot: "gece", coupleName: "Başka İsim", phone: "05330000001", priceTl: 1, depositTl: 0 }, "x");
+  await v.createVenueSession(db, "vc-1", { date: "2027-06-14", slot: "gece", coupleName: "Telefonsuz Çift", priceTl: 1, depositTl: 0 }, "x");
+  const list = await cu.listCustomers(db, "vc-1");
+  const c = list.find((x) => x.phone === "905324445566");
+  assert.ok(c, "seans çifti müşteri listesinde");
+  assert.equal(list.length, 2, "telefonsuz seans müşteri açmaz");
+  const d = await cu.getCustomerDetail(db, "vc-1", "905324445566");
+  assert.equal(d!.name, "Zeynep & Can");
+  assert.equal(d!.eventDate, "2027-06-12");
+  assert.ok(d!.venue.length > 0, "salon adı yazılır");
+  assert.equal((await cu.getCustomerDetail(db, "vc-1", "905330000001"))!.name, "Elle Girilen", "var olan ad korunur");
+  const led = await withTenant(db, "vc-1", (tx) => tx.query<{ p: string }>("SELECT customer_phone AS p FROM ledger_entries WHERE venue_session_id IS NOT NULL"));
+  assert.equal(led.rows[0].p, "905324445566", "kapora müşteriye bağlı");
+});
+
 test("venue inquiries: only published venues accept requests; validation and status updates", async () => {
   const v = await import("../src/lib/venue");
   await seedBookable("vi-1", 0, false);

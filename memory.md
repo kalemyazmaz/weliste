@@ -362,3 +362,9 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 
 ## Başlık yazı tipi (2026-12-03)
 - Kullanıcı kararı: tüm başlıklar Inter (Inter Tight). Fraunces başlıkta kullanılmaz. `design.css` sonunda `body { --font-display: var(--font-sans); }` vitrin fontunu gövde fontuna yönlendirir; yönetim panelindeki "başlık yazı tipi" ayarı bu nedenle sitede etkisizdir. Önceki "Fraunces başlık" notlarının yerine geçer.
+
+## Düğün salonu: seans müşterisi müşteri kaydına bağlanır (2026-12-03)
+- Seanslı takvime geçerli cep telefonuyla eklenen çift otomatik müşteri kaydı alır (`linkSessionCustomer`, `src/lib/venue.ts`): ad, düğün tarihi ve salon adı yalnızca boşsa yazılır; var olan müşteri bilgisi korunur. Seansın kapora kaydı müşterinin telefonuna bağlanır. İptal seans yeni müşteri açmaz.
+- Eski seanslar için `schema.sql` sonunda tekrar çalışması zararsız bir aktarım var (her işletmede kiracı ayarıyla).
+- Telefonsuz seans müşteri açmaz. Aynı telefonla iki farklı çift girilirse tek müşteri kaydı olur (ilk tarihteki ad).
+- Henüz yok: müşteri detayında salon rezervasyonları ve seans fiyatının bakiyeye yansıması.
