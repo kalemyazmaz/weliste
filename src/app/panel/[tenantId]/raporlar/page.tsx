@@ -14,6 +14,8 @@ import { isSectorKey, SECTORS } from "@/lib/sectors";
 import { PanelShell } from "@/components/panel-shell";
 import { PrintReport } from "./PrintReport";
 import { ImportPanel } from "./ImportPanel";
+import { ComparePanel } from "./ComparePanel";
+import { getComparison } from "@/lib/period-compare";
 
 export const dynamic = "force-dynamic";
 
@@ -98,6 +100,7 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
   let period;
   try { period = parsePeriod(sp.donem, sp.bas, sp.bit); } catch { period = parsePeriod("ay", null, null); }
   const r = await getReport(db, tenantId, period);
+  const cmp = await getComparison(db, tenantId, period, tenant.sector === "dugun-salonu" && Boolean(modules.venue_calendar));
   const staffById = new Map((await listStaff(db, tenantId)).map((x) => [x.id, x]));
   const m = r.money, a = r.appts, c = r.customers;
   const ch = change(m.income, m.prevIncome);
@@ -194,6 +197,8 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
           })()}
         </section>
         </div>
+
+        <ComparePanel c={cmp} />
 
         <section className="rp-card">
           <h2>Gelir ve gider kalemleri</h2>

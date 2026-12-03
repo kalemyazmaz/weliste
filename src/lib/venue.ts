@@ -15,6 +15,7 @@ export interface VenueHall { id: string; name: string; capacity: number | null; 
 export interface VenueSession {
   id: string; hallId: string | null; date: string; slot: Slot; coupleName: string; phone: string; guestCount: number | null;
   priceTl: number; depositTl: number; note: string; status: "aktif" | "iptal";
+  stage: "teklif" | "on_rezervasyon" | "kesin" | "tamamlandi"; contractNo: string | null; eventType: string; packageName: string; paidTl: number;
 }
 export interface VenueInquiry {
   id: string; name: string; phone: string; eventDate: string | null; guestCount: number | null; message: string;
@@ -29,22 +30,22 @@ export async function requireVenueModule(db: Db, tenantId: string, key: ModuleKe
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-function validDate(v: unknown): string | null {
+export function validDate(v: unknown): string | null {
   if (typeof v !== "string" || !DATE.test(v)) return null;
   const d = new Date(`${v}T00:00:00Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : v;
 }
-function money(v: unknown, fallback = 0): number | null {
+export function money(v: unknown, fallback = 0): number | null {
   if (v === undefined || v === null || v === "") return fallback;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 && n <= 1e9 ? Math.round(n * 100) / 100 : null;
 }
-function count(v: unknown): number | null | undefined {
+export function count(v: unknown): number | null | undefined {
   if (v === undefined || v === null || v === "") return null;
   const n = Number(v);
   return Number.isInteger(n) && n >= 1 && n <= 5000 ? n : undefined;
 }
-function phone(v: unknown): string | null {
+export function phone(v: unknown): string | null {
   if (typeof v !== "string") return "";
   const p = v.replace(/[^\d+]/g, "");
   if (p === "") return "";
@@ -108,19 +109,23 @@ export async function listVenueSessions(db: Db, tenantId: string, from: string, 
   return withTenant(db, tenantId, async (tx) => {
     await ensureDefaultHall(tx, tenantId);
     const r = await tx.query<Record<string, unknown>>(
-      `SELECT id, hall_id, session_date::text AS d, slot, couple_name, phone, guest_count, price_tl::float8 AS price, deposit_tl::float8 AS deposit, note, status
-       FROM venue_sessions WHERE session_date BETWEEN $1 AND $2 AND ($3::text IS NULL OR hall_id = $3) ORDER BY session_date, slot`,
+      `SELECT id, hall_id, session_date::text AS d, slot, couple_name, phone, guest_count, price_tl::float8 AS price, deposit_tl::float8 AS deposit, note, status,
+              stage, contract_no, event_type, package_name,
+              COALESCE((SELECT sum(amount_tl) FROM ledger_entries l WHERE l.venue_session_id = venue_sessions.id AND l.kind = 'gelir'), 0)::float8 AS paid
+       FROM venue_sessions WHERE session_date BETWEEN $1 AND $2 AND ($3::text IS NULL OR hall_id = $3) ORDER BY session_date, slot, created_at`,
       [f, t, hallId ?? null],
     );
     return r.rows.map((x) => ({
       id: String(x.id), hallId: x.hall_id ? String(x.hall_id) : null, date: String(x.d), slot: x.slot as Slot, coupleName: String(x.couple_name), phone: String(x.phone),
       guestCount: x.guest_count === null ? null : Number(x.guest_count), priceTl: Number(x.price), depositTl: Number(x.deposit),
       note: String(x.note), status: x.status as "aktif" | "iptal",
+      stage: x.stage as VenueSession["stage"], contractNo: x.contract_no ? String(x.contract_no) : null, eventType: String(x.event_type),
+      packageName: String(x.package_name), paidTl: Number(x.paid),
     }));
   });
 }
 
-async function resolveHall(tx: Queryable, tenantId: string, hallId: unknown): Promise<string> {
+export async function resolveHall(tx: Queryable, tenantId: string, hallId: unknown): Promise<string> {
   if (typeof hallId === "string" && hallId) {
     const r = await tx.query<{ id: string }>("SELECT id FROM venue_halls WHERE id = $1 AND active", [hallId]);
     if (!r.rows[0]) throw new AppError(422, "validation", ["hallId"]);
@@ -147,14 +152,14 @@ function sessionFields(b: Record<string, unknown>, partial: boolean) {
 }
 
 // Kapora kasa defterine bir gelir olarak yazılır (seans başına tek kayıt). Tutar değişirse güncellenir; sıfır olursa silinir.
-async function syncDeposit(tx: Queryable, tenantId: string, sessionId: string, deposit: number, label: string): Promise<void> {
-  const existing = await tx.query<{ id: string }>("SELECT id FROM ledger_entries WHERE venue_session_id = $1", [sessionId]);
+export async function syncDeposit(tx: Queryable, tenantId: string, sessionId: string, deposit: number, label: string): Promise<void> {
+  const existing = await tx.query<{ id: string }>("SELECT id FROM ledger_entries WHERE venue_session_id = $1 AND category = 'Kapora'", [sessionId]);
   if (deposit <= 0) {
-    if (existing.rows.length) await tx.query("DELETE FROM ledger_entries WHERE venue_session_id = $1", [sessionId]);
+    if (existing.rows.length) await tx.query("DELETE FROM ledger_entries WHERE venue_session_id = $1 AND category = 'Kapora'", [sessionId]);
     return;
   }
   if (existing.rows.length) {
-    await tx.query("UPDATE ledger_entries SET amount_tl = $2, description = $3 WHERE venue_session_id = $1", [sessionId, deposit, label]);
+    await tx.query("UPDATE ledger_entries SET amount_tl = $2, description = $3 WHERE venue_session_id = $1 AND category = 'Kapora'", [sessionId, deposit, label]);
     return;
   }
   const receipt = await nextReceiptNo(tx, tenantId);
@@ -165,7 +170,7 @@ async function syncDeposit(tx: Queryable, tenantId: string, sessionId: string, d
   );
 }
 
-async function depositLabel(tx: Queryable, sessionId: string): Promise<{ deposit: number; label: string }> {
+export async function depositLabel(tx: Queryable, sessionId: string): Promise<{ deposit: number; label: string }> {
   const r = await tx.query<Record<string, unknown>>("SELECT couple_name, session_date::text AS d, slot, deposit_tl::float8 AS deposit FROM venue_sessions WHERE id = $1", [sessionId]);
   const x = r.rows[0];
   return { deposit: Number(x.deposit), label: `Kapora · ${String(x.couple_name)} · ${String(x.d)} ${x.slot === "gece" ? "gece" : "gündüz"}`.slice(0, 300) };
@@ -173,12 +178,13 @@ async function depositLabel(tx: Queryable, sessionId: string): Promise<{ deposit
 
 // Seans müşterisi Müşteriler sayfasında görünsün: geçerli cep telefonu varsa müşteri kaydı açılır (varsa ad, düğün tarihi
 // ve salon yalnızca boşsa doldurulur) ve seansın kapora kaydı bu müşteriye bağlanır.
-async function linkSessionCustomer(tx: Queryable, tenantId: string, sessionId: string): Promise<void> {
+export async function linkSessionCustomer(tx: Queryable, tenantId: string, sessionId: string): Promise<void> {
   const r = await tx.query<{ couple_name: string; phone: string; d: string; status: string; hall: string | null }>(
     `SELECT s.couple_name, s.phone, s.session_date::text AS d, s.status, h.name AS hall
      FROM venue_sessions s LEFT JOIN venue_halls h ON h.id = s.hall_id WHERE s.id = $1`, [sessionId]);
   const x = r.rows[0];
   const ph = x ? normalizePhone(x.phone) : null;
+  await tx.query("UPDATE venue_sessions SET customer_phone = $2 WHERE id = $1", [sessionId, ph]);
   if (!x || !ph) return;
   await tx.query("UPDATE ledger_entries SET customer_phone = $2 WHERE venue_session_id = $1", [sessionId, ph]);
   if (x.status !== "aktif") return;
@@ -400,7 +406,7 @@ export async function getSharedAvailability(db: Db, tenantId: string, token: str
     if (!link || link.revoked || new Date(link.expires_at as string).getTime() < Date.now()) throw new AppError(404, "not_found");
     const halls = await tx.query<{ id: string; name: string }>("SELECT id, name FROM venue_halls WHERE active ORDER BY created_at");
     const sess = await tx.query<{ hall_id: string | null; d: string; slot: string }>(
-      "SELECT hall_id, session_date::text AS d, slot FROM venue_sessions WHERE status = 'aktif' AND session_date BETWEEN $1 AND $2", [f, t]);
+      "SELECT hall_id, session_date::text AS d, slot FROM venue_sessions WHERE status = 'aktif' AND stage <> 'teklif' AND session_date BETWEEN $1 AND $2", [f, t]);
     return {
       halls: halls.rows.map((h) => ({ id: String(h.id), name: String(h.name) })),
       taken: sess.rows.map((s) => ({ hallId: s.hall_id ? String(s.hall_id) : null, date: String(s.d), slot: s.slot as Slot })),

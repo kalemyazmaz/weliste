@@ -46,6 +46,9 @@ export async function getPortfolio(db: Db, tenantId: string, scope: Scope = ALL_
          SELECT cs.customer_phone, COALESCE((SELECT sum(qty * unit_price_tl) FROM customer_sale_items i WHERE i.sale_id = cs.id), 0),
                 COALESCE((SELECT sum(amount_tl) FROM sale_payments p WHERE p.sale_id = cs.id), 0)
          FROM customer_sales cs WHERE ($1::boolean OR cs.staff_id = $2)
+         UNION ALL
+         SELECT v.customer_phone, v.price_tl, COALESCE((SELECT sum(amount_tl) FROM ledger_entries l WHERE l.venue_session_id = v.id AND l.kind = 'gelir'), 0)
+         FROM venue_sessions v WHERE v.customer_phone IS NOT NULL AND v.status = 'aktif' AND v.stage <> 'teklif' AND $1::boolean
        )
        SELECT phone, sum(total)::text AS total, sum(LEAST(paid, total))::text AS paid FROM a GROUP BY phone`,
       [all, staff],

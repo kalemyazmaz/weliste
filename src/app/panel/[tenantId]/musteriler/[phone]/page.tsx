@@ -8,6 +8,8 @@ import { getDb, withTenant } from "@/lib/db";
 import { SESSION_COOKIE } from "@/lib/http";
 import { getTenant } from "@/lib/service";
 import { getModules } from "@/lib/modules";
+import { moduleAppliesTo } from "@/lib/module-catalog";
+import { listCustomerReservations } from "@/lib/venue-booking";
 import { getCustomerDetail } from "@/lib/customers";
 import { getCustomerAccount } from "@/lib/customer-account";
 import { listCustomerContracts } from "@/lib/contracts";
@@ -59,6 +61,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ tenan
   const teamIds = [...new Set([...upcoming, ...live].map((h) => h.staffId).filter((x): x is string => Boolean(x)))];
   const team = teamIds.map((id) => staff.find((x) => x.id === id)).filter(Boolean).map((x) => ({ name: x!.name, role: x!.role, color: x!.color, photo: x!.photo, online: x!.online }));
   const payAccount = await getPayAccount(db, tenantId);
+  // Düğün salonu: müşterinin seanslı takvimdeki teklif ve rezervasyonları (yalnızca tüm kayıtları gören üyeler için).
+  const venue = scope.all && modules.venue_calendar && moduleAppliesTo("venue_calendar", tenant.sector)
+    ? (await listCustomerReservations(db, tenantId, phone)).map((r) => ({ id: r.id, date: r.date, slot: r.slot, hallName: r.hallName, stage: r.stage, status: r.status, contractNo: r.contractNo, packageName: r.packageName, eventType: r.eventType, guestCount: r.guestCount, priceTl: r.priceTl, paidTl: r.paidTl, balanceTl: r.balanceTl }))
+    : null;
 
   return (
     <PanelShell tenantId={tenantId} tenantName={tenant.name} sectorLabel={SECTORS[tenant.sector].label} current="musteriler" modules={modules} role={role}
@@ -80,6 +86,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ tenan
         pkg={pkg}
         team={team}
         payAccount={payAccount.iban ? payAccount : null}
+        venue={venue}
       />
     </PanelShell>
   );

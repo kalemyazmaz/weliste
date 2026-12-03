@@ -1076,6 +1076,99 @@ ALTER TABLE staff ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT '' CHECK 
 ALTER TABLE staff ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '' CHECK (char_length(email) <= 254);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
 
+-- Düğün salonu: rezervasyon ve sözleşme, paket ve menü kataloğu, ödeme seçenekleri (2026-12-03).
+-- Aşama: teklif tarihi kilitlemez; ön rezervasyon, kesin ve tamamlandı kilitler. İptal ayrı (status).
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS stage text NOT NULL DEFAULT 'kesin' CHECK (stage IN ('teklif', 'on_rezervasyon', 'kesin', 'tamamlandi'));
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS contract_no text;
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS event_type text NOT NULL DEFAULT 'dugun' CHECK (event_type IN ('dugun', 'nisan', 'kina', 'soz', 'sunnet', 'kurumsal', 'diger'));
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS seating text NOT NULL DEFAULT '' CHECK (seating IN ('', 'yuvarlak', 'uzun', 'tiyatro', 'kokteyl'));
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS customer_phone text;
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS package_id text;
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS package_name text NOT NULL DEFAULT '';
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS hall_fee_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (hall_fee_tl >= 0);
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS pp_price_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (pp_price_tl >= 0);
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS extras_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (extras_tl >= 0);
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS list_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (list_tl >= 0);
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS discount_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (discount_tl >= 0);
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS payment_option text NOT NULL DEFAULT 'kaporali' CHECK (payment_option IN ('pesin', 'kaporali'));
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS pesin_discount_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (pesin_discount_tl >= 0);
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS priced boolean NOT NULL DEFAULT false;
+ALTER TABLE venue_sessions ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+CREATE UNIQUE INDEX IF NOT EXISTS venue_sessions_contract_no ON venue_sessions (tenant_id, contract_no) WHERE contract_no IS NOT NULL;
+CREATE INDEX IF NOT EXISTS venue_sessions_customer ON venue_sessions (tenant_id, customer_phone);
+DROP INDEX IF EXISTS venue_sessions_active_slot;
+CREATE UNIQUE INDEX IF NOT EXISTS venue_sessions_locked_slot ON venue_sessions (tenant_id, COALESCE(hall_id, ''), session_date, slot) WHERE status = 'aktif' AND stage <> 'teklif';
+
+-- Kapora dışında da tahsilat: seansa bağlı birden fazla defter kaydı olabilir; kapora (kategori 'Kapora') seans başına tektir.
+DROP INDEX IF EXISTS ledger_deposit_per_session;
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_deposit_per_session_v2 ON ledger_entries (venue_session_id) WHERE venue_session_id IS NOT NULL AND category = 'Kapora';
+
+CREATE TABLE IF NOT EXISTS venue_menu_items (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  category text NOT NULL CHECK (char_length(category) BETWEEN 1 AND 60),
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120),
+  extra_pp_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (extra_pp_tl >= 0),
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS venue_packages (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (char_length(name) BETWEEN 2 AND 120),
+  hall_fee_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (hall_fee_tl >= 0),
+  pp_price_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (pp_price_tl >= 0),
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 500),
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS venue_package_items (
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  package_id text NOT NULL REFERENCES venue_packages(id) ON DELETE CASCADE,
+  item_id text NOT NULL REFERENCES venue_menu_items(id) ON DELETE CASCADE,
+  PRIMARY KEY (package_id, item_id)
+);
+-- Rezervasyondaki menü: paketten gelen (paket), paket kalemi yerine seçilen (ikame, fiyat değişmez) ve ek (ekleme, kişi başı ek ücret).
+CREATE TABLE IF NOT EXISTS venue_session_items (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  session_id text NOT NULL REFERENCES venue_sessions(id) ON DELETE CASCADE,
+  item_id text REFERENCES venue_menu_items(id) ON DELETE SET NULL,
+  category text NOT NULL DEFAULT '',
+  name text NOT NULL,
+  mode text NOT NULL CHECK (mode IN ('paket', 'ikame', 'ekleme')),
+  replaces_name text NOT NULL DEFAULT '',
+  extra_pp_tl numeric(12,2) NOT NULL DEFAULT 0 CHECK (extra_pp_tl >= 0)
+);
+CREATE INDEX IF NOT EXISTS venue_session_items_session ON venue_session_items (session_id);
+ALTER TABLE venue_session_items ADD COLUMN IF NOT EXISTS replaces_item_id text;
+CREATE TABLE IF NOT EXISTS venue_session_extras (
+  id text PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  session_id text NOT NULL REFERENCES venue_sessions(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120),
+  amount_tl numeric(12,2) NOT NULL CHECK (amount_tl >= 0)
+);
+CREATE INDEX IF NOT EXISTS venue_session_extras_session ON venue_session_extras (session_id);
+CREATE TABLE IF NOT EXISTS venue_settings (
+  tenant_id text PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+  pesin_pct numeric(5,2) NOT NULL DEFAULT 10 CHECK (pesin_pct BETWEEN 0 AND 50),
+  deposit_pct numeric(5,2) NOT NULL DEFAULT 30 CHECK (deposit_pct BETWEEN 0 AND 100)
+);
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['venue_menu_items', 'venue_packages', 'venue_package_items', 'venue_session_items', 'venue_session_extras', 'venue_settings'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = current_setting(''app.tenant_id'', true)) WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true))', t);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO organiza_app', t);
+    END IF;
+  END LOOP;
+END $$;
+
 -- Seanslı takvime eklenen çiftler müşteri kaydına aktarılır (geçerli cep telefonu olanlar; var olan kayıtlara dokunulmaz)
 -- ve kapora kayıtları müşteriye bağlanır. RLS nedeniyle her işletme için kiracı ayarı yapılarak çalışır; tekrar çalışması zararsızdır.
 DO $$
@@ -1095,6 +1188,13 @@ BEGIN
     WHERE ph ~ '^905[0-9]{9}$'
     ORDER BY ph, session_date
     ON CONFLICT (tenant_id, customer_phone) DO NOTHING;
+    UPDATE venue_sessions s SET customer_phone = x.ph
+    FROM (
+      SELECT id, CASE WHEN regexp_replace(phone, '\D', '', 'g') LIKE '0%' THEN '90' || substr(regexp_replace(phone, '\D', '', 'g'), 2)
+                      ELSE regexp_replace(phone, '\D', '', 'g') END AS ph
+      FROM venue_sessions WHERE tenant_id = t AND customer_phone IS NULL
+    ) x
+    WHERE s.id = x.id AND x.ph ~ '^905[0-9]{9}$';
     UPDATE ledger_entries l SET customer_phone = x.ph
     FROM (
       SELECT id, CASE WHEN regexp_replace(phone, '\D', '', 'g') LIKE '0%' THEN '90' || substr(regexp_replace(phone, '\D', '', 'g'), 2)

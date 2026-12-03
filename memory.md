@@ -368,3 +368,16 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - Eski seanslar için `schema.sql` sonunda tekrar çalışması zararsız bir aktarım var (her işletmede kiracı ayarıyla).
 - Telefonsuz seans müşteri açmaz. Aynı telefonla iki farklı çift girilirse tek müşteri kaydı olur (ilk tarihteki ad).
 - Henüz yok: müşteri detayında salon rezervasyonları ve seans fiyatının bakiyeye yansıması.
+
+## Düğün salonu: rezervasyon ve sözleşme, paket ve menü, ödeme seçenekleri (2026-12-03)
+- Seans kaydı rezervasyona dönüştü (`src/lib/venue-booking.ts`, fiyat hesabı `src/lib/venue-quote.ts`, ekran `takvim/ReservationSheet.tsx`). Aşamalar: teklif → ön rezervasyon → kesin → tamamlandı; iptal ayrı (status). Teklif tarihi kilitlemez (aynı seansa birden çok teklif olabilir); diğer aşamalar kilitler (`venue_sessions_locked_slot`, çakışma 409). Teklife kapora girilmez; ödemesi olan kayıt teklife geri çekilemez.
+- Sözleşme numarası yıl-sıra (`2026-001`), işletme başına; eski seanslara ilk kayıtta verilir.
+- Paket: salon ücreti + kişi başı menü fiyatı + varsayılan menü kalemleri (`venue_packages`, `venue_package_items`). Menü kalemi kategorili, kişi başı ek ücretli (`venue_menu_items`). Rezervasyonda paket kalemi ikame edilebilir (fiyat değişmez), paket dışı kalem kişi başı ek ücretle eklenir; özel kalemler sabit tutarlı. Ad ve fiyatlar rezervasyona kopyalanır. Sayfa: `/panel/[id]/salon-paketleri` (düzenleme yalnız sahip).
+- Fiyat sunucuda hesaplanır: liste = salon + kişi başı × garanti kişi + ek kalemler × kişi + özel kalemler; indirim; peşin seçilirse ayardaki peşin indirimi (varsayılan %10); kaporalıda önerilen ön ödeme ayardaki oran (varsayılan %30). Ayarlar `venue_settings`.
+- Tahsilat: kapora kasada "Kapora" (seans başına tek), diğer ödemeler "Salon ödemesi" (birden çok; kalan bakiyeyi aşamaz). Teklif dışındaki rezervasyonlar müşterinin açık kalemlerinde ve bakiyesinde görünür; müşteri ekranından tahsilat da rezervasyona işlenir. "Ödeme planı oluştur" müşterinin taksit planını kapora + eşit taksitlerle (son taksit etkinlikten 7 gün önce) yeniden yazar.
+- Müşteri kartında "Salon rezervasyonları" bölümü; tıklayınca takvimde rezervasyon açılır (`/takvim?r=<id>`). Özet, takvim akışı ve müsaitlik paylaşımı teklifleri dolu saymaz.
+- Henüz yok: sözleşme/teklif çıktısı (PDF/yazdırma), sezon ve gün bazlı fiyat, masa planı, etkinlik föyü.
+
+## Raporlar: dönem karşılaştırma (2026-12-03)
+- Tüm sektörlerde Raporlar sayfasında (`src/lib/period-compare.ts`, `raporlar/ComparePanel.tsx`): seçili dönem, önceki dönem ("Bu ay"da önceki takvim ayı, diğerlerinde eşit uzunluktaki önceki dönem) ve geçen yılın aynı dönemi. Göstergeler: gelir, gider, net, tahsilat sayısı ve ortalaması, randevu, tamamlanan, iptal, yeni müşteri. Altta bu yıl ve geçen yılın aylık geliri.
+- Düğün salonunda ek olarak: satılan seans, doluluk (satılan / gün × 2 seans × aktif salon), sözleşme tutarı ve ortalaması, misafir, yeni kayıt, rezervasyona dönüşüm (dönemde açılan kayıtların bugün kilitli olanları), iptal.

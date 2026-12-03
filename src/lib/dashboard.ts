@@ -145,10 +145,10 @@ export async function getDashboard(
       const r = await tx.query<Record<string, unknown>>(
         `SELECT s.id, s.couple_name, s.session_date, s.slot, s.guest_count, h.name AS hall FROM venue_sessions s
          LEFT JOIN venue_halls h ON h.id = s.hall_id
-         WHERE s.status = 'aktif' AND s.session_date >= $1 ORDER BY s.session_date, s.slot LIMIT 5`,
+         WHERE s.status = 'aktif' AND s.stage <> 'teklif' AND s.session_date >= $1 ORDER BY s.session_date, s.slot LIMIT 5`,
         [today],
       );
-      const c = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM venue_sessions WHERE status = 'aktif' AND session_date >= $1 AND session_date < ($1::date + 30)", [today]);
+      const c = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM venue_sessions WHERE status = 'aktif' AND stage <> 'teklif' AND session_date >= $1 AND session_date < ($1::date + 30)", [today]);
       sector = {
         title: "Yaklaşan düğünler", href: "takvim", empty: "Önümüzdeki günlerde seans yok.", countLabel: "30 gün içinde seans", count: c.rows[0].n,
         items: r.rows.map((x) => ({ id: String(x.id), title: String(x.couple_name), subtitle: [x.hall, x.slot === "gece" ? "Gece" : "Gündüz", x.guest_count ? `${x.guest_count} kişi` : null].filter(Boolean).join(" · "), date: iso(x.session_date) })),

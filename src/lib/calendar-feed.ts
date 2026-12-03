@@ -129,7 +129,7 @@ export async function feedIcs(db: Db, tenantId: string, token: string, now = new
     if (all && row.sector === "dugun-salonu") {
       const v = await tx.query<Record<string, unknown>>(
         `SELECT s.id, s.couple_name, s.session_date::text AS d, s.slot, s.guest_count, s.status, h.name AS hall FROM venue_sessions s
-         LEFT JOIN venue_halls h ON h.id = s.hall_id WHERE s.session_date >= $1::date AND s.session_date < $2::date LIMIT 3000`,
+         LEFT JOIN venue_halls h ON h.id = s.hall_id WHERE s.stage <> 'teklif' AND s.session_date >= $1::date AND s.session_date < $2::date LIMIT 3000`,
         [from.slice(0, 10), to.slice(0, 10)],
       );
       for (const x of v.rows) {

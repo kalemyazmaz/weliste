@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { eventTypeLabel, stageLabel } from "@/lib/venue-quote";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CustomerAccount, type AccountMode, type CatalogItem } from "../CustomerAccount";
@@ -32,12 +33,13 @@ const I = {
 };
 const initials = (n: string) => { const w = n.trim().split(/\s+/).filter(Boolean); return w.length >= 2 ? `${w[0][0]} & ${w[w.length - 1][0]}`.toLocaleUpperCase("tr-TR").replace(" & ", "") : (w[0]?.[0] ?? "M").toLocaleUpperCase("tr-TR"); };
 
-export function CustomerDetailView({ tenantId, detail: d, account, contracts, lifetime, isOwner, notes, staffNames, services, products, maskPhones, plan, canPlan, pkg, team, payAccount }: {
+export function CustomerDetailView({ tenantId, detail: d, account, contracts, lifetime, isOwner, notes, staffNames, services, products, maskPhones, plan, canPlan, pkg, team, payAccount, venue }: {
   tenantId: string; detail: Detail; account: Account; contracts: Contract[]; lifetime: number | null; isOwner: boolean; notes: boolean;
   staffNames: Record<string, string>; services: CatalogItem[]; products: CatalogItem[] | null;
   maskPhones: boolean; plan: Plan | null; canPlan: boolean;
   pkg: { name: string; upcoming: boolean; priceTl: number | null; features: string[]; deliverables: Array<{ name: string; qty: string }> } | null;
   team: Array<{ name: string; role: string; color: string; photo: string | null; online: boolean }>;
+  venue?: Array<{ id: string; date: string; slot: string; hallName: string; stage: string; status: string; contractNo: string | null; packageName: string; eventType: string; guestCount: number | null; priceTl: number; paidTl: number; balanceTl: number }> | null;
   payAccount: { iban: string; holder: string; bank: string } | null;
 }) {
   const [copied, setCopied] = useState(false);
@@ -138,6 +140,23 @@ export function CustomerDetailView({ tenantId, detail: d, account, contracts, li
       {tab === "genel" && (
         <div className="cd-grid">
           <div className="cd-main">
+            {venue && venue.length > 0 && (
+              <section className="ks-card">
+                <header className="cd-card__head"><span className="cd-ico" aria-hidden="true"><Svg d={I.pkg} /></span><div><h2>Salon rezervasyonları</h2><p>Seanslı takvimden</p></div><span className="cr-chip cr-chip--muted">{venue.length} kayıt</span></header>
+                <ul className="cd-venue">
+                  {venue.map((v) => (
+                    <li key={v.id}>
+                      <a href={`/panel/${tenantId}/takvim?r=${v.id}`}>
+                        <span className={`vc-stage vc-stage--${v.status === "iptal" ? "teklif" : v.stage}`}>{v.status === "iptal" ? "İptal" : stageLabel(v.stage)}</span>
+                        <span className="cd-venue__main"><b>{new Date(`${v.date}T12:00:00Z`).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" })} · {v.slot === "gece" ? "Gece" : "Gündüz"} · {v.hallName}</b>
+                          <small>{[eventTypeLabel(v.eventType), v.packageName, v.guestCount ? `${v.guestCount} kişi` : "", v.contractNo ? `No ${v.contractNo}` : ""].filter(Boolean).join(" · ")}</small></span>
+                        <span className="cd-venue__money"><b>{TL(v.priceTl)}</b>{v.stage !== "teklif" && v.status !== "iptal" && <small className={v.balanceTl > 0 ? "is-due" : "is-ok"}>{v.balanceTl > 0 ? `Kalan ${TL(v.balanceTl)}` : "Ödendi"}</small>}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {pkg && (
               <section className="ks-card">
                 <header className="cd-card__head"><span className="cd-ico" aria-hidden="true"><Svg d={I.pkg} /></span><div><h2>Hizmet paketi kapsamı</h2><p>{pkg.name}{pkg.priceTl ? ` · ${TL(pkg.priceTl)}` : ""}</p></div>{pkg.upcoming && <span className="cr-chip cr-chip--ok">Aktif paket</span>}</header>

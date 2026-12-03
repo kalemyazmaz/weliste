@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import type { VenueHall, VenueSession } from "@/lib/venue";
+import { stageLabel } from "@/lib/venue-quote";
+import { ReservationSheet, type Catalog, type SlotRef } from "./ReservationSheet";
 
 type View = "ay" | "hafta" | "gun" | "ortak";
 type Slot = "gunduz" | "gece";
@@ -25,14 +27,15 @@ function monthBounds(ym: string) {
 function mondayOf(s: string) { const d = new Date(`${s}T00:00:00Z`); const wd = (d.getUTCDay() + 6) % 7; return addDays(s, -wd); }
 
 // Seanslı takvim: ay / hafta / gün görünümü, salon seçimi ve salt okunur ortak takvim.
-export function VenueCalendar({ tenantId, initialHalls, initialItems, initialDate }: { tenantId: string; initialHalls: VenueHall[]; initialItems: VenueSession[]; initialDate: string }) {
+export function VenueCalendar({ tenantId, initialHalls, initialItems, initialDate, catalog, initialOpen }: { tenantId: string; initialHalls: VenueHall[]; initialItems: VenueSession[]; initialDate: string; catalog: Catalog; initialOpen?: { id: string; slot: SlotRef } | null }) {
   const [halls, setHalls] = useState<VenueHall[]>(initialHalls);
-  const [hallId, setHallId] = useState<string>(initialHalls[0]?.id ?? "");
+  const [hallId, setHallId] = useState<string>(initialOpen?.slot.hallId ?? initialHalls[0]?.id ?? "");
   const [view, setView] = useState<View>("ay");
   const [anchor, setAnchor] = useState(initialDate);
   const [items, setItems] = useState<VenueSession[]>(initialItems);
   const [sel, setSel] = useState<{ date: string; slot: Slot; hallId: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sheet, setSheet] = useState<{ id: string | null; slot: SlotRef } | null>(initialOpen ?? null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const base = `/api/tenants/${tenantId}/venue`;
 
@@ -64,8 +67,10 @@ export function VenueCalendar({ tenantId, initialHalls, initialItems, initialDat
 
   const hallName = (id: string | null) => halls.find((h) => h.id === id)?.name ?? "Salon";
   const visible = view === "ortak" ? items : items.filter((x) => x.hallId === hallId);
-  const find = (date: string, slot: string, hid: string) => items.find((x) => x.date === date && x.slot === slot && x.hallId === hid && x.status === "aktif") ?? null;
-  const active = visible.filter((x) => x.status === "aktif");
+  // Kilitli kayıt (ön rezervasyon / kesin / tamamlandı) seansı doldurur; teklifler yalnızca sayılır.
+  const find = (date: string, slot: string, hid: string) => items.find((x) => x.date === date && x.slot === slot && x.hallId === hid && x.status === "aktif" && x.stage !== "teklif") ?? null;
+  const offersAt = (date: string, slot: string, hid: string) => items.filter((x) => x.date === date && x.slot === slot && x.hallId === hid && x.status === "aktif" && x.stage === "teklif");
+  const active = visible.filter((x) => x.status === "aktif" && x.stage !== "teklif");
   const totalPrice = active.reduce((a, x) => a + x.priceTl, 0);
   const totalDeposit = active.reduce((a, x) => a + x.depositTl, 0);
   const days = useMemo(() => {
@@ -79,27 +84,6 @@ export function VenueCalendar({ tenantId, initialHalls, initialItems, initialDat
     if (view === "hafta") { const m = mondayOf(anchor); return Array.from({ length: 7 }, (_, i) => addDays(m, i)); }
     return [anchor];
   }, [view, anchor]);
-
-  async function create(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!sel) return;
-    const f = new FormData(e.currentTarget);
-    setBusy(true); setMsg(null);
-    const res = await fetch(`${base}/sessions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hallId: sel.hallId, date: sel.date, slot: sel.slot, coupleName: f.get("coupleName"), phone: f.get("phone"), guestCount: f.get("guestCount") || null, priceTl: f.get("priceTl") || 0, depositTl: f.get("depositTl") || 0, note: f.get("note") }) });
-    setBusy(false);
-    if (res.status === 409) { setMsg({ ok: false, text: "Bu seans bu salonda zaten dolu." }); await refresh(); return; }
-    if (!res.ok) { setMsg({ ok: false, text: "Kayıt yapılamadı. Çift adını ve fiyat / kapora alanlarını kontrol edin." }); return; }
-    setMsg({ ok: true, text: "Seans kaydedildi." }); setSel(null); await refresh();
-  }
-
-  async function update(id: string, body: Record<string, unknown>, okText: string) {
-    setBusy(true); setMsg(null);
-    const res = await fetch(`${base}/sessions/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    setBusy(false);
-    if (res.status === 409) { setMsg({ ok: false, text: "Bu seans başka bir kayıtla dolu; önce o kaydı iptal edin." }); return; }
-    if (!res.ok) { setMsg({ ok: false, text: "Güncellenemedi." }); return; }
-    setMsg({ ok: true, text: okText }); setSel(null); await refresh();
-  }
 
   async function addHall(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -116,7 +100,7 @@ export function VenueCalendar({ tenantId, initialHalls, initialItems, initialDat
 
   const selectedSession = sel ? find(sel.date, sel.slot, sel.hallId) : null;
   const title = view === "ay" || view === "ortak" ? `${MONTHS[Number(monthOf(anchor).slice(5)) - 1]} ${monthOf(anchor).slice(0, 4)}` : view === "hafta" ? `${days[0]} – ${days[6]}` : anchor;
-  const hallForNew = sel?.hallId ?? hallId;
+  const ref = (x: { date: string; slot: Slot; hallId: string }): SlotRef => ({ ...x, hallName: hallName(x.hallId) });
   const dayList = days.filter((d): d is string => d !== null);
 
   return (
@@ -168,7 +152,7 @@ export function VenueCalendar({ tenantId, initialHalls, initialItems, initialDat
           {days.map((d, i) => (
             <div key={i} style={{ minHeight: 96, padding: 6, borderRadius: 12, border: "1px solid var(--line)", background: d ? "var(--surface)" : "transparent", display: "grid", gap: 4, alignContent: "start" }}>
               {d && <span style={{ fontWeight: 800, fontSize: ".9rem" }}>{Number(d.slice(8))}</span>}
-              {d && (["gunduz", "gece"] as Slot[]).map((slot) => <SlotButton key={slot} s={find(d, slot, hallId)} slot={slot} selected={sel?.date === d && sel?.slot === slot && sel?.hallId === hallId} onPick={() => { setSel({ date: d, slot, hallId }); setMsg(null); }} compact />)}
+              {d && (["gunduz", "gece"] as Slot[]).map((slot) => <SlotButton key={slot} s={find(d, slot, hallId)} offers={offersAt(d, slot, hallId).length} slot={slot} selected={sel?.date === d && sel?.slot === slot && sel?.hallId === hallId} onPick={() => { setSel({ date: d, slot, hallId }); setMsg(null); }} compact />)}
             </div>
           ))}
         </div>
@@ -177,45 +161,31 @@ export function VenueCalendar({ tenantId, initialHalls, initialItems, initialDat
           {dayList.map((d) => (
             <div key={d} style={{ padding: 10, borderRadius: 14, border: "1px solid var(--line)", background: "var(--surface)", display: "grid", gap: 8, alignContent: "start" }}>
               <strong style={{ fontSize: ".9rem" }}>{view === "gun" ? d : `${Number(d.slice(8))} · ${DAYS[(new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7]}`}</strong>
-              {(["gunduz", "gece"] as Slot[]).map((slot) => <SlotButton key={slot} s={find(d, slot, hallId)} slot={slot} selected={sel?.date === d && sel?.slot === slot && sel?.hallId === hallId} onPick={() => { setSel({ date: d, slot, hallId }); setMsg(null); }} />)}
+              {(["gunduz", "gece"] as Slot[]).map((slot) => <SlotButton key={slot} s={find(d, slot, hallId)} offers={offersAt(d, slot, hallId).length} slot={slot} selected={sel?.date === d && sel?.slot === slot && sel?.hallId === hallId} onPick={() => { setSel({ date: d, slot, hallId }); setMsg(null); }} />)}
             </div>
           ))}
         </div>
       )}
 
-      {view !== "ortak" && sel && !selectedSession && (
-        <form key={`${sel.date}-${sel.slot}-${hallForNew}`} onSubmit={create} style={{ display: "grid", gap: 12, padding: 18, borderRadius: 18, border: "1px solid var(--line)", background: "var(--surface)", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", alignItems: "end" }}>
-          <strong style={{ gridColumn: "1 / -1" }}>Yeni seans: {sel.date} · {SLOT_LABEL[sel.slot]} · {hallName(hallForNew)}</strong>
-          <input name="coupleName" required minLength={2} maxLength={120} placeholder="Çift adı" style={input} />
-          <input name="phone" placeholder="Telefon" style={input} />
-          <input name="guestCount" type="number" min={1} max={5000} placeholder="Misafir sayısı" style={input} />
-          <input name="priceTl" type="number" min={0} step="any" placeholder="Fiyat (TL)" style={input} />
-          <input name="depositTl" type="number" min={0} step="any" placeholder="Kapora (TL)" style={input} />
-          <input name="note" maxLength={1000} placeholder="Not" style={input} />
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="submit" disabled={busy} style={primary}>Seansı kaydet</button>
-            <button type="button" onClick={() => setSel(null)} style={btn}>Vazgeç</button>
-          </div>
-        </form>
+      {view !== "ortak" && sel && (
+        <section className="vc-slot" aria-label="Seçili seans">
+          <header><strong>{sel.date} · {SLOT_LABEL[sel.slot]} · {hallName(sel.hallId)}</strong><button type="button" className="ap-icon-btn" aria-label="Kapat" onClick={() => setSel(null)}>✕</button></header>
+          {selectedSession ? (
+            <button type="button" className="vc-row" onClick={() => setSheet({ id: selectedSession.id, slot: ref(sel) })}>
+              <span className={`vc-stage vc-stage--${selectedSession.stage}`}>{stageLabel(selectedSession.stage)}</span>
+              <b>{selectedSession.coupleName}</b><small>{selectedSession.contractNo ?? ""}{selectedSession.priceTl ? ` · ${tl(selectedSession.priceTl)}` : ""}</small><span aria-hidden="true">›</span>
+            </button>
+          ) : <p className="vc-empty">Bu seans boş.</p>}
+          {offersAt(sel.date, sel.slot, sel.hallId).map((o) => (
+            <button key={o.id} type="button" className="vc-row" onClick={() => setSheet({ id: o.id, slot: ref(sel) })}>
+              <span className="vc-stage vc-stage--teklif">Teklif</span><b>{o.coupleName}</b><small>{o.priceTl ? tl(o.priceTl) : ""}</small><span aria-hidden="true">›</span>
+            </button>
+          ))}
+          <button type="button" className="btn btn--primary btn--sm" onClick={() => setSheet({ id: null, slot: ref(sel) })}>{selectedSession ? "+ Bu seansa teklif ekle" : "+ Yeni rezervasyon / teklif"}</button>
+        </section>
       )}
 
-      {view !== "ortak" && sel && selectedSession && (
-        <form key={selectedSession.id} onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); update(selectedSession.id, { coupleName: f.get("coupleName"), phone: f.get("phone"), guestCount: f.get("guestCount") || null, priceTl: f.get("priceTl") || 0, depositTl: f.get("depositTl") || 0, note: f.get("note") }, "Seans güncellendi."); }}
-          style={{ display: "grid", gap: 12, padding: 18, borderRadius: 18, border: "1px solid var(--line)", background: "var(--surface)", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", alignItems: "end" }}>
-          <strong style={{ gridColumn: "1 / -1" }}>{selectedSession.date} · {SLOT_LABEL[selectedSession.slot]} · {hallName(selectedSession.hallId)}</strong>
-          <input name="coupleName" required minLength={2} maxLength={120} defaultValue={selectedSession.coupleName} style={input} />
-          <input name="phone" defaultValue={selectedSession.phone} placeholder="Telefon" style={input} />
-          <input name="guestCount" type="number" min={1} max={5000} defaultValue={selectedSession.guestCount ?? ""} placeholder="Misafir sayısı" style={input} />
-          <input name="priceTl" type="number" min={0} step="any" defaultValue={selectedSession.priceTl} style={input} />
-          <input name="depositTl" type="number" min={0} step="any" defaultValue={selectedSession.depositTl} style={input} />
-          <input name="note" maxLength={1000} defaultValue={selectedSession.note} placeholder="Not" style={input} />
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="submit" disabled={busy} style={primary}>Kaydet</button>
-            <button type="button" disabled={busy} onClick={() => update(selectedSession.id, { status: "iptal" }, "Seans iptal edildi; slot yeniden açıldı.")} style={{ ...btn, color: "#b42318" }}>Seansı iptal et</button>
-            <button type="button" onClick={() => setSel(null)} style={btn}>Kapat</button>
-          </div>
-        </form>
-      )}
+      {sheet && <ReservationSheet tenantId={tenantId} id={sheet.id} slot={sheet.slot} catalog={catalog} onClose={(changed) => { setSheet(null); if (changed) refresh(); }} />}
 
       <section style={{ display: "grid", gap: 10, padding: 18, borderRadius: 18, border: "1px solid var(--line)", background: "var(--surface)" }}>
         <strong>Salonlar</strong>
@@ -232,12 +202,12 @@ export function VenueCalendar({ tenantId, initialHalls, initialItems, initialDat
   );
 }
 
-function SlotButton({ s, slot, selected, onPick, compact }: { s: VenueSession | null; slot: Slot; selected: boolean; onPick: () => void; compact?: boolean }) {
+function SlotButton({ s, offers, slot, selected, onPick, compact }: { s: VenueSession | null; offers: number; slot: Slot; selected: boolean; onPick: () => void; compact?: boolean }) {
   return (
-    <button type="button" onClick={onPick}
-      style={{ textAlign: "left", padding: compact ? "4px 6px" : "10px 12px", borderRadius: 10, border: selected ? "2px solid var(--accent)" : "1px solid var(--line)", background: s ? "#D8F5F0" : "transparent", color: s ? "var(--text)" : "var(--muted)", cursor: "pointer", font: "inherit", fontSize: compact ? ".72rem" : ".9rem", overflow: "hidden" }}>
-      <span style={{ display: "block", fontWeight: 800, letterSpacing: ".04em" }}>{SLOT_LABEL[slot]}</span>
-      <span style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s ? s.coupleName : "+ Ekle"}</span>
+    <button type="button" onClick={onPick} className={`vc-slotbtn${s ? ` vc-slotbtn--${s.stage}` : offers ? " vc-slotbtn--offer" : ""}${selected ? " is-sel" : ""}${compact ? " is-compact" : ""}`}
+      title={s ? `${stageLabel(s.stage)} · ${s.coupleName}` : offers ? `${offers} teklif` : "Boş"}>
+      <span className="vc-slotbtn__k">{SLOT_LABEL[slot]}</span>
+      <span className="vc-slotbtn__v">{s ? s.coupleName : offers ? `${offers} teklif` : "+ Ekle"}</span>
     </button>
   );
 }

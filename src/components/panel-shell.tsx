@@ -21,7 +21,7 @@ const MOBILE_TITLE: Partial<Record<string, string>> = {
   raporlar: "Raporlar", ayarlar: "Ayarlar", "isletme-profili": "İşletme profili", destek: "Destek",
 };
 
-type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar" | "albumler" | "destek";
+type Key = "ozet" | "randevular" | "musteriler" | "hizmetler" | "personel" | "istatistikler" | "kasa" | "ayarlar" | "isletme-profili" | "teslim" | "takvim" | "salon-paketleri" | "teklifler" | "tedarikci" | "paylasim" | "etkinlikler" | "gelin" | "sozlesme-sablonlari" | "raporlar" | "albumler" | "destek";
 
 // İşletme paneli çerçevesi: masaüstünde sol menü, mobilde üst çubuk ve alt gezinme.
 export async function PanelShell({ tenantId, tenantName, sectorLabel, current, publicHref, role, modules, title, hideTitle, children }: {
@@ -78,6 +78,7 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
     { mod: "photo_delivery", key: "teslim", label: "Fotoğraf teslimi", icon: "camera", path: "teslim" },
     { mod: "albums", key: "albumler", label: "Albümler", icon: "camera", path: "albumler" },
     { mod: "venue_calendar", key: "takvim", label: "Seanslı takvim", icon: "calendar", path: "takvim" },
+    { mod: "venue_calendar", key: "salon-paketleri", label: "Paket ve menü", icon: "store", path: "salon-paketleri" },
     { mod: "venue_inquiries", key: "teklifler", label: "Teklif talepleri", icon: "users", path: "teklifler" },
     { mod: "venue_suppliers", key: "tedarikci", label: "Tedarikçiler", icon: "store", path: "tedarikci" },
     { mod: "venue_share", key: "paylasim", label: "Paylaşım linkleri", icon: "link", path: "paylasim" },

@@ -1095,6 +1095,91 @@ test("venue: session couple appears in customers with event date and hall, depos
   assert.equal(led.rows[0].p, "905324445566", "kapora müşteriye bağlı");
 });
 
+test("venue reservation: package + menu (ikame/ekleme) pricing, offers do not lock, stages lock, payments and customer balance", async () => {
+  const vb = await import("../src/lib/venue-booking");
+  const vq = await import("../src/lib/venue-quote");
+  const ca = await import("../src/lib/customer-account");
+  await seedBookable("vr-1", 0, true);
+  await setSector("vr-1", "dugun-salonu");
+  const kofte = await vb.saveMenuItem(db, "vr-1", null, { category: "Ana yemek", name: "Izgara Köfte" }, "x");
+  const sinitzel = await vb.saveMenuItem(db, "vr-1", null, { category: "Ana yemek", name: "Tavuk Şinitzel" }, "x");
+  const kokteyl = await vb.saveMenuItem(db, "vr-1", null, { category: "Kokteyl", name: "Kokteyl tabağı", extraPpTl: 50 }, "x");
+  const pkg = await vb.savePackage(db, "vr-1", null, { name: "Altın paket", hallFeeTl: 20000, ppPriceTl: 500, itemIds: [kofte] }, "x");
+  await vb.saveVenueSettings(db, "vr-1", { pesinPct: 10, depositPct: 30 }, "x");
+  const body = {
+    date: "2027-07-10", slot: "gece", coupleName: "Ayşe & Mehmet", phone: "0532 777 88 99", guestCount: 200, eventType: "dugun", seating: "yuvarlak",
+    packageId: pkg, items: [{ itemId: sinitzel, mode: "ikame", replacesItemId: kofte }, { itemId: kokteyl, mode: "ekleme" }],
+    extras: [{ name: "Havai fişek", amountTl: 5000 }], discountTl: 5000, paymentOption: "pesin",
+  };
+  // Teklif tarihi kilitlemez: aynı seansa iki teklif.
+  const t1 = await vb.saveReservation(db, "vr-1", null, { ...body, stage: "teklif" }, "x");
+  const t2 = await vb.saveReservation(db, "vr-1", null, { ...body, coupleName: "Diğer Çift", phone: "05327778800", stage: "teklif" }, "x");
+  const r1 = await vb.getReservation(db, "vr-1", t1);
+  assert.equal(r1.quote.listTl, 135000, "20.000 + 500×200 + 50×200 + 5.000");
+  assert.equal(r1.priceTl, 117000, "(135.000 − 5.000) × %90");
+  assert.ok(/^\d{4}-\d{3}$/.test(r1.contractNo ?? ""), "sözleşme no");
+  assert.equal(r1.items.find((i) => i.mode === "ikame")!.replacesName, "Izgara Köfte");
+  await expectAppError(vb.saveReservation(db, "vr-1", null, { ...body, stage: "teklif", depositTl: 1000 }), 422, "validation");
+  await expectAppError(vb.saveReservation(db, "vr-1", null, { ...body, stage: "teklif", items: [{ itemId: kokteyl, mode: "ikame", replacesItemId: sinitzel }] }), 422, "validation");
+  // Ön rezervasyon kilitler; ikinci teklif aynı seansa geçemez.
+  await vb.setReservationStage(db, "vr-1", t1, { stage: "on_rezervasyon" }, "x");
+  await expectAppError(vb.setReservationStage(db, "vr-1", t2, { stage: "kesin" }), 409, "slot_taken");
+  // Kaporalıya geçiş ve kapora: toplam 130.000, kapora 39.000 kasaya.
+  await vb.saveReservation(db, "vr-1", t1, { ...body, stage: "kesin", paymentOption: "kaporali", depositTl: 39000 }, "x");
+  let r = await vb.getReservation(db, "vr-1", t1);
+  assert.equal(r.priceTl, 130000);
+  assert.equal(r.quote.depositTl, 39000);
+  assert.equal(r.paidTl, 39000);
+  await expectAppError(vb.addReservationPayment(db, "vr-1", t1, { amountTl: 100000, method: "nakit" }), 422, "validation");
+  await vb.addReservationPayment(db, "vr-1", t1, { amountTl: 20000, method: "havale" }, "x");
+  await expectAppError(vb.setReservationStage(db, "vr-1", t1, { stage: "teklif" }), 409, "has_payments");
+  // Müşteri bakiyesi ve müşteri ekranından tahsilat.
+  const acc = await ca.getCustomerAccount(db, "vr-1", "905327778899");
+  const open = acc!.open.find((o) => o.kind === "salon")!;
+  assert.equal(open.balanceTl, 71000);
+  await ca.collectPayment(db, "vr-1", "905327778899", { amountTl: 1000, method: "nakit" }, "x");
+  r = await vb.getReservation(db, "vr-1", t1);
+  assert.equal(r.balanceTl, 70000);
+  assert.equal(r.payments.length, 3);
+  // Teklif bakiyeye girmez.
+  assert.equal((await ca.getCustomerAccount(db, "vr-1", "905327778800"))!.balanceTl, 0);
+  // Ödeme planı: kapora + eşit taksitler, toplam korunur.
+  const plan = vq.buildPaymentPlan(130000, 39000, 3, "2026-12-03", "2027-07-10");
+  assert.equal(plan.length, 4);
+  assert.equal(Math.round(plan.reduce((a, x) => a + x.amountTl, 0)), 130000);
+  assert.ok(plan[3].dueDate <= "2027-07-03");
+});
+
+test("period comparison: current vs previous vs last year; venue occupancy and conversion", async () => {
+  const pc = await import("../src/lib/period-compare");
+  const rp = await import("../src/lib/reports");
+  const vb = await import("../src/lib/venue-booking");
+  assert.equal(pc.shiftYear("2028-02-29", -1), "2027-02-28");
+  assert.equal(pc.change(150, 100), 50);
+  assert.equal(pc.change(5, 0), null);
+  assert.equal(pc.shiftMonth("2027-03-01", -1), "2027-02-01");
+  assert.equal(pc.shiftMonth("2027-01-01", -1), "2026-12-01");
+  await seedBookable("cmp-1", 0, true);
+  await setSector("cmp-1", "dugun-salonu");
+  await withTenant(db, "cmp-1", async (tx) => {
+    for (const [d, amt] of [["2027-03-10", 1000], ["2027-02-10", 400], ["2026-03-10", 500]] as Array<[string, number]>) {
+      await tx.query("INSERT INTO ledger_entries (id, tenant_id, kind, category, description, amount_tl, method, occurred_at, receipt_no) VALUES ($1, 'cmp-1', 'gelir', 'Diğer', 'x', $2, 'nakit', $3, $1)", [`cmp-${d}`, amt, `${d}T12:00:00+03:00`]);
+    }
+  });
+  await vb.saveReservation(db, "cmp-1", null, { date: "2027-03-20", slot: "gece", stage: "kesin", coupleName: "A & B", hallFeeTl: 50000 }, "x");
+  await vb.saveReservation(db, "cmp-1", null, { date: "2027-03-21", slot: "gece", stage: "teklif", coupleName: "C & D", hallFeeTl: 40000 }, "x");
+  const p = rp.parsePeriod("ozel", "2027-03-01", "2027-03-31");
+  const c = await pc.getComparison(db, "cmp-1", p, true);
+  assert.equal(c.metrics[0].income, 1000);
+  assert.equal(c.metrics[1].income, 400, "önceki 31 gün");
+  assert.equal(c.metrics[2].income, 500, "geçen yıl mart");
+  assert.equal(c.metrics[0].venue!.sold, 1);
+  assert.equal(c.metrics[0].venue!.capacity, 62, "31 gün × 2 seans × 1 salon");
+  assert.equal(c.metrics[0].venue!.contractTl, 50000);
+  assert.equal(c.months[2].thisYear, 1000);
+  assert.equal(c.months[2].lastYear, 500);
+});
+
 test("venue inquiries: only published venues accept requests; validation and status updates", async () => {
   const v = await import("../src/lib/venue");
   await seedBookable("vi-1", 0, false);

@@ -10,9 +10,9 @@ import { visibleTo } from "./customers";
 // Müşteri hesabı: randevusuz satışlar, açık bakiyeler ve tahsilat.
 // Bakiye = onaylı randevuların kalanı + satışların kalanı. Tamamlanan randevunun kalanı tamamlanırken kasaya yazıldığı için bakiyeye girmez.
 
-export interface OpenItem { kind: "randevu" | "satis"; id: string; title: string; date: string; totalTl: number; paidTl: number; balanceTl: number }
+export interface OpenItem { kind: "randevu" | "satis" | "salon"; id: string; title: string; date: string; totalTl: number; paidTl: number; balanceTl: number }
 export interface SaleRow { id: string; date: string; items: Array<{ name: string; qty: number; unitTl: number }>; totalTl: number; paidTl: number; balanceTl: number; note: string; staffName: string | null }
-export interface PaymentRow { kind: "randevu" | "satis"; title: string; amountTl: number; method: string; at: string }
+export interface PaymentRow { kind: "randevu" | "satis" | "salon"; title: string; amountTl: number; method: string; at: string }
 export interface CustomerAccount { balanceTl: number; open: OpenItem[]; sales: SaleRow[]; payments: PaymentRow[] }
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -36,6 +36,11 @@ async function openItems(tx: Queryable, phone: string, scope: Scope): Promise<Op
             COALESCE((SELECT sum(qty * unit_price_tl) FROM customer_sale_items i WHERE i.sale_id = cs.id), 0)::text,
             COALESCE((SELECT sum(amount_tl) FROM sale_payments p WHERE p.sale_id = cs.id), 0)::text
      FROM customer_sales cs WHERE cs.customer_phone = $1 AND ($2::boolean OR cs.staff_id = $3)
+     UNION ALL
+     SELECT 'salon', v.id, 'Salon rezervasyonu' || COALESCE(' · ' || v.contract_no, ''), v.session_date::timestamptz, v.created_at,
+            v.price_tl::text,
+            COALESCE((SELECT sum(amount_tl) FROM ledger_entries l WHERE l.venue_session_id = v.id AND l.kind = 'gelir'), 0)::text
+     FROM venue_sessions v WHERE v.customer_phone = $1 AND v.status = 'aktif' AND v.stage <> 'teklif' AND $2::boolean
      ORDER BY ord, id`,
     [phone, all, staff],
   );
@@ -76,6 +81,9 @@ export async function getCustomerAccount(db: Db, tenantId: string, rawPhone: str
        SELECT 'satis', 'Satış', p.amount_tl::text, p.method, p.created_at
        FROM sale_payments p JOIN customer_sales cs ON cs.id = p.sale_id
        WHERE cs.customer_phone = $1 AND ($2::boolean OR cs.staff_id = $3)
+       UNION ALL
+       SELECT 'salon', l.category, l.amount_tl::text, l.method, l.occurred_at
+       FROM ledger_entries l WHERE l.customer_phone = $1 AND l.venue_session_id IS NOT NULL AND l.kind = 'gelir' AND $2::boolean
        ORDER BY created_at DESC LIMIT 30`,
       [phone, all, staff],
     );
@@ -174,6 +182,13 @@ export async function collectPayment(db: Db, tenantId: string, rawPhone: string,
       if (o.kind === "randevu") {
         const a = (await tx.query<Record<string, unknown>>("SELECT service_name, staff_id FROM appointments WHERE id = $1", [o.id])).rows[0];
         await writePayment(tx, tenantId, { id: o.id, serviceName: String(a.service_name), staffId: a.staff_id ? String(a.staff_id) : null, phone }, { amountTl: part, method: p.method });
+      } else if (o.kind === "salon") {
+        const receipt = await nextReceiptNo(tx, tenantId);
+        await tx.query(
+          `INSERT INTO ledger_entries (id, tenant_id, kind, category, description, amount_tl, method, customer_phone, venue_session_id, receipt_no)
+           VALUES ($1, $2, 'gelir', 'Salon ödemesi', $3, $4, $5, $6, $7, $8)`,
+          [randomUUID(), tenantId, `Tahsilat: ${o.title}`.slice(0, 300), part, p.method, phone, o.id, receipt],
+        );
       } else {
         const s = (await tx.query<Record<string, unknown>>("SELECT staff_id FROM customer_sales WHERE id = $1", [o.id])).rows[0];
         await writeSalePayment(tx, tenantId, { id: o.id, label: `Tahsilat: ${o.title}`, staffId: s.staff_id ? String(s.staff_id) : null, phone }, { amountTl: part, method: p.method });
