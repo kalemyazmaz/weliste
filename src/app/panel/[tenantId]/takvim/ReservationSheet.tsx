@@ -62,7 +62,7 @@ export function ReservationSheet({ tenantId, id, slot, catalog, onClose }: { ten
     // Sözleşme durumu (yalnızca sözleşme yetkisi olan üyelerde görünür).
     const c = await fetch(`${base}/contracts?rezervasyon=${rid}`, { cache: "no-store" }).catch(() => null);
     if (!c || !c.ok) { setContract("hidden"); return; }
-    const items = ((await c.json()) as { items: Array<{ id: string; no: string; status: string; superseded: boolean }> }).items.filter((x) => !x.superseded && x.status !== "iptal");
+    const items = ((await c.json()) as { items: Array<{ id: string; no: string; status: string; superseded: boolean; docType: string }> }).items.filter((x) => !x.superseded && x.status !== "iptal" && x.docType === "sozlesme");
     setContract(items[0] ? { id: items[0].id, no: items[0].no, status: items[0].status } : "none");
   }
   async function makeContract() {
@@ -387,6 +387,9 @@ export function ReservationSheet({ tenantId, id, slot, catalog, onClose }: { ten
                     </a>
                   )}
                 </div>
+              )}
+              {res && stage === "teklif" && !cancelled && contract !== "hidden" && (
+                <a className="btn btn--ghost btn--sm" href={`/panel/${tenantId}/sozlesmeler?rezervasyon=${res.id}`}>Müşteriye teklif belgesi hazırla</a>
               )}
               {res && (
                 <p className="rv-hint">Aşamalar: {STAGES.map((s) => s.label).join(" → ")}</p>

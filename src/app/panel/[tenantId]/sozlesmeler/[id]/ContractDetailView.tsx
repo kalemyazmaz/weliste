@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ContractDetail } from "@/lib/venue-contracts";
 import { ContractDocView } from "@/components/contract/ContractDocView";
+import { docTypeLabel } from "@/lib/contract-layout";
 import { SignaturePad } from "@/components/contract/SignaturePad";
 import { ContractMenu, LinkDialog, METHOD_LABEL, STATUS_LABEL, StatusChip, TL, contractCall, dayTr } from "../actions";
 
@@ -54,7 +55,7 @@ export function ContractDetailView({ tenantId, c, footer }: { tenantId: string; 
         <div>
           <Link href={`/panel/${tenantId}/sozlesmeler`} className="ctd-back">← Sözleşmeler</Link>
           <h1>{c.customerName} <small>No {c.no}</small></h1>
-          <p className="ctd-meta"><StatusChip status={c.status} /><span>{METHOD_LABEL[c.signMethod]}</span><span>{c.eventType} · {dayTr(c.eventDate)}</span>{c.revisionNo > 1 && <span>Revizyon {c.revisionNo}</span>}</p>
+          <p className="ctd-meta"><StatusChip status={c.status} /><span>{docTypeLabel(c.docType)}</span><span>{METHOD_LABEL[c.signMethod]}</span><span>{c.eventType} · {dayTr(c.eventDate)}</span>{c.revisionNo > 1 && <span>Revizyon {c.revisionNo}</span>}</p>
         </div>
         <div className="ctd-head__acts">
           <a className="btn btn--ghost btn--sm" href={`${pdf}?indir=1`}>PDF indir</a>

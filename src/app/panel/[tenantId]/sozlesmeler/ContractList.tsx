@@ -5,12 +5,13 @@ import Link from "next/link";
 import type { ContractableReservation, ContractListRow } from "@/lib/venue-contracts";
 import { NewContract } from "./yeni/NewContract";
 import { EVENT_TYPES } from "@/lib/venue-quote";
+import { DOC_TYPES, docTypeLabel } from "@/lib/contract-layout";
 import { ContractMenu, METHOD_LABEL, STATUS_LABEL, StatusChip, TL, dayTr } from "./actions";
 
-type F = { bas: string; bit: string; q: string; tur: string; imza: string; durum: string };
+type F = { bas: string; bit: string; q: string; tur: string; imza: string; durum: string; belge: string };
 
 // Sözleşme listesi: filtreler (tarih aralığı, müşteri, organizasyon türü, imza ve sözleşme durumu) ve satır işlemleri.
-type Create = { open: boolean; preselect: string | null; reservations: ContractableReservation[]; templates: Array<{ id: string; title: string; eventType: string | null; isDefault: boolean; version: number }>; defaultMethod: "dijital" | "islak"; isOwner: boolean };
+type Create = { open: boolean; preselect: string | null; reservations: ContractableReservation[]; templates: Array<{ id: string; title: string; docType: string; eventType: string | null; isDefault: boolean; version: number }>; defaultMethod: "dijital" | "islak"; isOwner: boolean };
 
 export function ContractList({ tenantId, items, filter, create }: { tenantId: string; items: ContractListRow[]; filter: F; create: Create }) {
   const active = Object.values(filter).some(Boolean);
@@ -18,7 +19,7 @@ export function ContractList({ tenantId, items, filter, create }: { tenantId: st
   return (
     <div className="ctr">
       <div className="ctr-top">
-        <p className="ca-muted">{items.length} sözleşme{active ? " (filtreli)" : ""}</p>
+        <p className="ca-muted">{items.length} belge{active ? " (filtreli)" : ""}</p>
         <button type="button" className={creating ? "btn btn--ghost" : "btn btn--primary"} aria-expanded={creating} onClick={() => setCreating(!creating)}>{creating ? "Vazgeç" : "+ Sözleşme oluştur"}</button>
       </div>
       {creating && (
@@ -31,6 +32,7 @@ export function ContractList({ tenantId, items, filter, create }: { tenantId: st
         <label className="ap-field">Müşteri / no<input className="ap-input" name="q" defaultValue={filter.q} placeholder="Ad, telefon ya da sözleşme no" /></label>
         <label className="ap-field">Organizasyon başlangıç<input className="ap-input" type="date" name="bas" defaultValue={filter.bas} /></label>
         <label className="ap-field">Bitiş<input className="ap-input" type="date" name="bit" defaultValue={filter.bit} /></label>
+        <label className="ap-field">Belge türü<select className="ap-input" name="belge" defaultValue={filter.belge}><option value="">Tümü</option>{DOC_TYPES.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}</select></label>
         <label className="ap-field">Organizasyon türü<select className="ap-input" name="tur" defaultValue={filter.tur}><option value="">Tümü</option>{EVENT_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select></label>
         <label className="ap-field">İmza<select className="ap-input" name="imza" defaultValue={filter.imza}><option value="">Tümü</option><option value="bekliyor">İmza bekleyen</option><option value="imzali">İmzalı</option><option value="dijital">Dijital</option><option value="islak">Islak imza</option></select></label>
         <label className="ap-field">Durum<select className="ap-input" name="durum" defaultValue={filter.durum}><option value="">Tümü</option>{Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
@@ -47,7 +49,7 @@ export function ContractList({ tenantId, items, filter, create }: { tenantId: st
           </div>
           {items.map((c) => (
             <div key={c.id} className={`ctr-tr${c.superseded ? " is-old" : ""}`} role="row">
-              <span role="cell" className="ctr-no"><Link href={`/panel/${tenantId}/sozlesmeler/${c.id}`}>{c.no}</Link>{c.superseded && <small>Revize edildi</small>}</span>
+              <span role="cell" className="ctr-no"><Link href={`/panel/${tenantId}/sozlesmeler/${c.id}`}>{c.no}</Link><small>{docTypeLabel(c.docType)}{c.superseded ? " · revize edildi" : ""}</small></span>
               <span role="cell" className="ctr-who"><strong>{c.customerName}</strong><small>{c.customerPhone.startsWith("90") ? `0${c.customerPhone.slice(2)}` : c.customerPhone}</small></span>
               <span role="cell" className="ctr-ev"><strong>{c.eventType}</strong><small>{dayTr(c.eventDate)}</small></span>
               <span role="cell" className="ctr-money">{TL(c.totalTl)}</span>

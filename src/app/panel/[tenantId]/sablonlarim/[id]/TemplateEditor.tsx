@@ -4,8 +4,9 @@ import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { TemplateRow } from "@/lib/venue-contracts";
-import { BLOCK_TYPES, PRESETS, VARIABLES, blockLabel, newBlockId, renderDoc, sampleSnapshot, type Block, type BlockType, type Layout } from "@/lib/contract-layout";
+import { BLOCK_TYPES, DOC_TYPES, VARIABLES, blockLabel, newBlockId, renderDoc, sampleSnapshot, type Block, type BlockType, type Layout } from "@/lib/contract-layout";
 import { ContractDocView } from "@/components/contract/ContractDocView";
+import { EVENT_TYPES } from "@/lib/venue-quote";
 
 type Lib = Array<{ id: string | null; category: string; title: string; body: string }>;
 const EDITABLE: BlockType[] = ["heading", "text", "clause"];
@@ -100,8 +101,11 @@ export function TemplateEditor({ tenantId, tpl, library, business, footer }: { t
             <label className="ap-field">Sözleşme başlığı<input className="ap-input" value={layout.title} maxLength={160} onChange={(e) => set({ ...layout, title: e.target.value })} /></label>
             <label className="ap-field">Açıklama (başlık altı)<input className="ap-input" data-field="description" value={layout.description} maxLength={300} onChange={(e) => set({ ...layout, description: e.target.value })} /></label>
             <div className="rv-grid">
+              <label className="ap-field">Belge türü<select className="ap-input" value={layout.docType ?? "sozlesme"} onChange={(e) => set({ ...layout, docType: e.target.value as Layout["docType"] })}>
+                {DOC_TYPES.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
+              </select></label>
               <label className="ap-field">Organizasyon türü<select className="ap-input" value={eventType} onChange={(e) => { setEventType(e.target.value); setDirty(true); }}>
-                <option value="">Tümü</option>{PRESETS.map((p) => <option key={p.eventType} value={p.eventType}>{p.title.replace(/ Sözleşmesi$/, "")}</option>)}
+                <option value="">Tümü</option>{EVENT_TYPES.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
               </select></label>
               <label className="ctr-check"><input type="checkbox" checked={isDefault} onChange={(e) => { setIsDefault(e.target.checked); setDirty(true); }} /> Bu tür için varsayılan şablon</label>
               <label className="ctr-check"><input type="checkbox" checked={layout.showLogo} onChange={(e) => set({ ...layout, showLogo: e.target.checked })} /> Logo</label>

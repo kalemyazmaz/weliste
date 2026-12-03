@@ -1331,3 +1331,5 @@ BEGIN
   END LOOP;
 END $$;
 UPDATE packages SET modules = modules || '["venue_contracts"]'::jsonb WHERE NOT modules ? 'venue_contracts';
+-- Sözleşme belge türü: sözleşme (rezervasyon başına tek açık), teklif, protokol / ek, beyan.
+ALTER TABLE customer_contracts ADD COLUMN IF NOT EXISTS doc_type text NOT NULL DEFAULT 'sozlesme' CHECK (doc_type IN ('sozlesme', 'teklif', 'protokol', 'beyan'));

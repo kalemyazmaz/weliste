@@ -132,10 +132,11 @@ export async function contractPdf(doc: RDoc, opt: PdfOptions = {}): Promise<Uint
       const lw = CW * 0.32;
       for (const [k, v] of b.rows) {
         const lines = wrap(v, reg, 9, CW - lw - 12);
-        const h = lines.length * 12.5 + 7;
+        const labels = wrap(k, reg, 8.5, lw - 12);
+        const h = Math.max(lines.length, labels.length) * 12.5 + 7;
         ensure(h);
         page.drawLine({ start: { x: MX, y }, end: { x: W - MX, y }, thickness: 0.4, color: LINE });
-        page.drawText(k, { x: MX + 4, y: y - 12, size: 8.5, font: reg, color: MUTED });
+        labels.forEach((l, i) => page.drawText(l, { x: MX + 4, y: y - 12 - i * 12.5, size: 8.5, font: reg, color: MUTED }));
         lines.forEach((l, i) => page.drawText(l, { x: MX + lw, y: y - 12 - i * 12.5, size: 9, font: reg, color: INK }));
         y -= h;
       }

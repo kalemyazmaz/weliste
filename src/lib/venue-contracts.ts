@@ -4,13 +4,14 @@ import { AppError } from "./errors";
 import { audit } from "./service";
 import { requireVenueModule } from "./venue";
 import { nextContractNo, readReservation } from "./venue-booking";
-import { eventTypeLabel, SEATINGS } from "./venue-quote";
+import { EVENT_TYPES, eventTypeLabel, SEATINGS } from "./venue-quote";
+import { findPreset, PRESETS } from "./contract-presets";
 import { contractPdf } from "./contract-pdf";
 import { canvasSignature, CONSENT_TEXT } from "./signature-provider";
 import { validTc } from "./tc";
 import {
-  defaultLayout, docText, maskTc, parseLayout, PRESETS, renderDoc, sampleSnapshot, CLAUSE_LIBRARY,
-  type Layout, type RDoc, type Snapshot,
+  defaultLayout, docText, maskTc, parseLayout, renderDoc, sampleSnapshot, CLAUSE_LIBRARY, DOC_TYPES, isDocType,
+  type DocType, type Layout, type RDoc, type Snapshot,
 } from "./contract-layout";
 
 // Düğün salonu sözleşme yönetimi. Şablonlar sürümlüdür; sözleşme oluşturulduğu andaki şablon sürümünü ve verilerin
@@ -28,12 +29,12 @@ export interface ContractSettings {
   logo: string | null; headerText: string; footerText: string; pageNumbers: boolean; linkDays: number; defaultSignMethod: SignMethod;
   dayStart: string; dayEnd: string; nightStart: string; nightEnd: string;
 }
-export interface TemplateRow { id: string; title: string; eventType: string | null; status: "taslak" | "aktif" | "arsiv"; isDefault: boolean; version: number; layout: Layout; updatedAt: string; dirty: boolean; used: number }
+export interface TemplateRow { id: string; title: string; docType: DocType; eventType: string | null; status: "taslak" | "aktif" | "arsiv"; isDefault: boolean; version: number; layout: Layout; updatedAt: string; dirty: boolean; used: number }
 export interface ClauseRow { id: string; category: string; title: string; body: string }
 export interface ContractListRow {
   id: string; no: string; customerName: string; customerPhone: string; eventType: string; eventDate: string | null; totalTl: number;
   signMethod: SignMethod; status: ContractStatus; createdAt: string; reservationId: string | null; revisionNo: number; superseded: boolean; signExpiresAt: string | null; sentAt: string | null;
-  signedParties: string[];
+  signedParties: string[]; docType: DocType;
 }
 export interface ContractDetail extends ContractListRow {
   title: string; templateTitle: string; templateVersion: number | null; snapshot: Snapshot; contentHash: string | null; doc: RDoc;
@@ -172,7 +173,7 @@ export async function listContractTemplates(db: Db, tenantId: string): Promise<T
               (SELECT count(*)::int FROM customer_contracts c WHERE c.template_id = t.id) AS used
        FROM contract_templates t WHERE t.kind = 'salon' ORDER BY t.status = 'arsiv', t.is_default DESC, t.created_at`);
     return r.rows.map((x) => ({
-      id: String(x.id), title: String(x.title), eventType: x.event_type ? String(x.event_type) : null, status: x.status as TemplateRow["status"], isDefault: Boolean(x.is_default),
+      id: String(x.id), title: String(x.title), docType: (x.layout as Layout)?.docType ?? "sozlesme", eventType: x.event_type ? String(x.event_type) : null, status: x.status as TemplateRow["status"], isDefault: Boolean(x.is_default),
       version: Number(x.version), layout: x.layout as Layout, updatedAt: new Date(x.updated_at as string).toISOString(),
       dirty: stable(x.layout) !== stable(x.published), used: Number(x.used),
     }));
@@ -189,7 +190,7 @@ export async function getContractTemplate(db: Db, tenantId: string, id: string):
 export async function createContractTemplate(db: Db, tenantId: string, raw: unknown, actor?: string): Promise<string> {
   await gate(db, tenantId);
   const b = (raw ?? {}) as Record<string, unknown>;
-  const preset = PRESETS.find((p) => p.eventType === b.preset);
+  const preset = findPreset(b.preset);
   return withTenant(db, tenantId, async (tx) => {
     const n = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM contract_templates WHERE kind = 'salon'");
     if (n.rows[0].n >= 30) throw new AppError(422, "validation", ["limit"]);
@@ -199,13 +200,36 @@ export async function createContractTemplate(db: Db, tenantId: string, raw: unkn
       if (!src.rows[0]) throw new AppError(404, "not_found");
       layout = { ...(src.rows[0].layout as Layout), title: `${String(src.rows[0].title)} (kopya)` };
       eventType = src.rows[0].event_type ? String(src.rows[0].event_type) : null;
-    } else if (preset) layout = defaultLayout(preset.title);
+    } else if (preset) layout = preset.build();
     else layout = { title: "Yeni sözleşme", description: "Sözleşme No: {{sozlesme_numarasi}}", showLogo: true, showBusiness: true, blocks: [{ id: "p1", type: "parties" }, { id: "s1", type: "signatures" }] };
     const id = randomUUID();
     await tx.query("INSERT INTO contract_templates (id, tenant_id, title, body, kind, event_type, status, layout) VALUES ($1, $2, $3, '-', 'salon', $4, 'taslak', $5)",
       [id, tenantId, layout.title.slice(0, 120), eventType, JSON.stringify(layout)]);
-    await audit(tx, tenantId, actor, "contract_template.create", id, { preset: preset?.eventType ?? null });
+    await audit(tx, tenantId, actor, "contract_template.create", id, { preset: preset?.key ?? null });
     return id;
+  });
+}
+
+// Örnek şablonları toplu ekler: kütüphanede olup işletmede aynı adla bulunmayanlar yayınlanmış olarak eklenir.
+export async function addSampleTemplates(db: Db, tenantId: string, actor?: string, keys?: string[]): Promise<number> {
+  await gate(db, tenantId);
+  return withTenant(db, tenantId, async (tx) => {
+    await ensureTemplates(tx, tenantId);
+    const have = new Set((await tx.query<{ title: string }>("SELECT title FROM contract_templates WHERE kind = 'salon'")).rows.map((r) => r.title));
+    const n0 = (await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM contract_templates WHERE kind = 'salon'")).rows[0].n;
+    let added = 0;
+    for (const p of PRESETS) {
+      if (keys && !keys.includes(p.key)) continue;
+      if (have.has(p.title) || n0 + added >= 30) continue;
+      const layout = p.build();
+      const id = randomUUID();
+      await tx.query("INSERT INTO contract_templates (id, tenant_id, title, body, kind, event_type, status, layout) VALUES ($1, $2, $3, '-', 'salon', $4, 'taslak', $5)",
+        [id, tenantId, p.title, p.eventType, JSON.stringify(layout)]);
+      await publishVersion(tx, tenantId, id, layout.title, layout, actor ?? null);
+      added++;
+    }
+    await audit(tx, tenantId, actor, "contract_template.samples", tenantId, { added });
+    return added;
   });
 }
 
@@ -215,7 +239,7 @@ export async function saveContractTemplate(db: Db, tenantId: string, id: string,
   const b = (raw ?? {}) as Record<string, unknown>;
   const layout = parseLayout(b.layout);
   if (!layout) throw new AppError(422, "validation", ["layout"]);
-  const eventType = b.eventType === null || b.eventType === "" ? null : typeof b.eventType === "string" && PRESETS.some((p) => p.eventType === b.eventType) ? b.eventType : undefined;
+  const eventType = b.eventType === null || b.eventType === "" ? null : typeof b.eventType === "string" && EVENT_TYPES.some((p) => p.key === b.eventType) ? b.eventType : undefined;
   if (eventType === undefined) throw new AppError(422, "validation", ["eventType"]);
   return withTenant(db, tenantId, async (tx) => {
     const r = await tx.query<{ version: number }>("UPDATE contract_templates SET title = $2, layout = $3, event_type = $4, updated_at = now() WHERE id = $1 AND kind = 'salon' RETURNING version",
@@ -259,10 +283,11 @@ async function businessInfo(tx: Queryable, tenantId: string) {
 
 // ---------- Anlık görüntü ----------
 const fmtPhone = (p: string) => (p.startsWith("90") && p.length === 12 ? `+90 ${p.slice(2, 5)} ${p.slice(5, 8)} ${p.slice(8, 10)} ${p.slice(10)}` : p);
-async function buildSnapshot(tx: Queryable, tenantId: string, reservationId: string, no: string, revision: number): Promise<{ snapshot: Snapshot; phone: string; eventType: string }> {
+async function buildSnapshot(tx: Queryable, tenantId: string, reservationId: string, no: string, revision: number, docType: DocType): Promise<{ snapshot: Snapshot; phone: string; eventType: string }> {
   const res = await readReservation(tx, reservationId);
   if (!res || res.status === "iptal") throw new AppError(404, "not_found");
-  if (res.stage === "teklif") throw new AppError(409, "reservation_is_offer");
+  // Teklif aşamasındaki rezervasyondan yalnızca teklif belgesi hazırlanır.
+  if (res.stage === "teklif" && docType !== "teklif") throw new AppError(409, "reservation_is_offer");
   if (!res.customerPhone) throw new AppError(422, "validation", ["customerPhone"]);
   const settings = await readSettings(tx);
   const business = await businessInfo(tx, tenantId);
@@ -273,6 +298,11 @@ async function buildSnapshot(tx: Queryable, tenantId: string, reservationId: str
   const start = hm(times.rows[0]?.s) || (res.slot === "gece" ? settings.nightStart : settings.dayStart);
   const end = hm(times.rows[0]?.e) || (res.slot === "gece" ? settings.nightEnd : settings.dayEnd);
   const installments = inst.rows.map((i) => ({ title: String(i.title), dueDate: String(i.d), amountTl: Number(i.a) }));
+  // Ödeme seçenekleri (teklif belgesi için): indirim sonrası tutar üzerinden peşin ve kaporalı fiyat.
+  const vs = await tx.query<{ p: string; d: string }>("SELECT pesin_pct::text AS p, deposit_pct::text AS d FROM venue_settings LIMIT 1");
+  const pesinPct = vs.rows[0] ? Number(vs.rows[0].p) : 10, depositPct = vs.rows[0] ? Number(vs.rows[0].d) : 30;
+  const base = r2(Math.max(0, res.quote.listTl - res.quote.discountTl));
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
   const snapshot: Snapshot = {
     v: 1,
     business: { ...business, logo: settings.logo ?? business.logo },
@@ -288,42 +318,48 @@ async function buildSnapshot(tx: Queryable, tenantId: string, reservationId: str
       payments: res.payments.map((p) => ({ date: p.at.slice(0, 10), label: p.category, amountTl: p.amountTl })),
       installments: installments.filter((i) => i.dueDate >= new Date().toISOString().slice(0, 10)),
       lastDue: installments.length ? installments[installments.length - 1].dueDate : res.date,
+      pesinTl: r2(base * (1 - pesinPct / 100)), pesinPct, kaporaliTl: base, kaporaliDepositTl: r2((base * depositPct) / 100), depositPct,
     },
-    contract: { no, date: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date()), revision },
+    contract: { no, date: today, revision, docType, validUntil: new Date(Date.parse(`${today}T12:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10) },
   };
   return { snapshot, phone: res.customerPhone, eventType: res.eventType };
 }
 
-async function pickTemplate(tx: Queryable, templateId: string | null, eventType: string): Promise<{ id: string; title: string; versionId: string; version: number; layout: Layout }> {
+async function pickTemplate(tx: Queryable, templateId: string | null, eventType: string, docType: DocType = "sozlesme"): Promise<{ id: string; title: string; versionId: string; version: number; layout: Layout; docType: DocType }> {
   const q = templateId
     ? await tx.query<Record<string, unknown>>("SELECT t.id, t.title FROM contract_templates t WHERE t.id = $1 AND t.kind = 'salon' AND t.status <> 'arsiv'", [templateId])
     : await tx.query<Record<string, unknown>>(
-      `SELECT t.id, t.title FROM contract_templates t WHERE t.kind = 'salon' AND t.status = 'aktif'
-       ORDER BY (t.event_type = $1 AND t.is_default) DESC, (t.event_type = $1) DESC, t.is_default DESC, t.created_at LIMIT 1`, [eventType]);
+      `SELECT t.id, t.title FROM contract_templates t WHERE t.kind = 'salon' AND t.status = 'aktif' AND COALESCE(t.layout->>'docType', 'sozlesme') = $2
+       ORDER BY (t.event_type = $1 AND t.is_default) DESC, (t.event_type = $1) DESC, t.is_default DESC, t.created_at LIMIT 1`, [eventType, docType]);
   const t = q.rows[0];
   if (!t) throw new AppError(422, "validation", ["templateId"]);
   const v = await tx.query<Record<string, unknown>>("SELECT id, version, layout FROM contract_template_versions WHERE template_id = $1 ORDER BY version DESC LIMIT 1", [t.id]);
   if (!v.rows[0]) throw new AppError(409, "template_unpublished");
-  return { id: String(t.id), title: String(t.title), versionId: String(v.rows[0].id), version: Number(v.rows[0].version), layout: v.rows[0].layout as Layout };
+  const layout = v.rows[0].layout as Layout;
+  return { id: String(t.id), title: String(t.title), versionId: String(v.rows[0].id), version: Number(v.rows[0].version), layout, docType: layout.docType ?? "sozlesme" };
 }
+const docNo = (base: string, docType: DocType, n: number) => {
+  if (docType === "sozlesme") return n > 1 ? `${base}/R${n}` : base;
+  return `${base}-${DOC_TYPES.find((d) => d.key === docType)!.prefix}${n}`;
+};
 
 export { validTc };
 
 // Sözleşme hazırlanabilecek rezervasyonlar (teklif dışı, iptal edilmemiş).
-export interface ContractableReservation { id: string; date: string; slot: string; coupleName: string; eventType: string; hall: string; priceTl: number; contractNo: string | null; phone: string | null; hasTc: boolean; hasAddress: boolean; contractId: string | null; contractStatus: ContractStatus | null }
+export interface ContractableReservation { id: string; stage: string; date: string; slot: string; coupleName: string; eventType: string; hall: string; priceTl: number; contractNo: string | null; phone: string | null; hasTc: boolean; hasAddress: boolean; contractId: string | null; contractStatus: ContractStatus | null }
 export async function listContractableReservations(db: Db, tenantId: string): Promise<ContractableReservation[]> {
   await gate(db, tenantId);
   return withTenant(db, tenantId, async (tx) => {
     const r = await tx.query<Record<string, unknown>>(
-      `SELECT s.id, s.session_date::text AS d, s.slot, s.couple_name, s.event_type, s.price_tl::float8 AS price, s.contract_no, s.customer_phone, h.name AS hall,
+      `SELECT s.id, s.stage, s.session_date::text AS d, s.slot, s.couple_name, s.event_type, s.price_tl::float8 AS price, s.contract_no, s.customer_phone, h.name AS hall,
               (p.tc_no IS NOT NULL) AS has_tc, (COALESCE(p.address, '') <> '') AS has_addr,
-              (SELECT c.id FROM customer_contracts c WHERE c.reservation_id = s.id AND c.superseded_by IS NULL ORDER BY c.created_at DESC LIMIT 1) AS cid,
-              (SELECT c.status FROM customer_contracts c WHERE c.reservation_id = s.id AND c.superseded_by IS NULL ORDER BY c.created_at DESC LIMIT 1) AS cst
+              (SELECT c.id FROM customer_contracts c WHERE c.reservation_id = s.id AND c.doc_type = 'sozlesme' AND c.superseded_by IS NULL ORDER BY c.created_at DESC LIMIT 1) AS cid,
+              (SELECT c.status FROM customer_contracts c WHERE c.reservation_id = s.id AND c.doc_type = 'sozlesme' AND c.superseded_by IS NULL ORDER BY c.created_at DESC LIMIT 1) AS cst
        FROM venue_sessions s LEFT JOIN venue_halls h ON h.id = s.hall_id LEFT JOIN customer_profiles p ON p.customer_phone = s.customer_phone
-       WHERE s.status = 'aktif' AND s.stage <> 'teklif' AND s.session_date >= current_date - 90
+       WHERE s.status = 'aktif' AND s.session_date >= current_date - 90
        ORDER BY s.session_date LIMIT 500`);
     return r.rows.map((x) => ({
-      id: String(x.id), date: String(x.d), slot: String(x.slot), coupleName: String(x.couple_name), eventType: eventTypeLabel(String(x.event_type)), hall: x.hall ? String(x.hall) : "",
+      id: String(x.id), stage: String(x.stage), date: String(x.d), slot: String(x.slot), coupleName: String(x.couple_name), eventType: eventTypeLabel(String(x.event_type)), hall: x.hall ? String(x.hall) : "",
       priceTl: Number(x.price), contractNo: x.contract_no ? String(x.contract_no) : null, phone: x.customer_phone ? String(x.customer_phone) : null,
       hasTc: Boolean(x.has_tc), hasAddress: Boolean(x.has_addr), contractId: x.cid ? String(x.cid) : null, contractStatus: x.cst && x.cst !== "iptal" ? (x.cst as ContractStatus) : null,
     }));
@@ -352,25 +388,30 @@ export async function createVenueContract(db: Db, tenantId: string, raw: unknown
     const settings = await readSettings(tx);
     const method: SignMethod = b.signMethod === "islak" || b.signMethod === "dijital" ? b.signMethod : settings.defaultSignMethod;
     await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`contract-res:${reservationId}`]);
-    const open = await tx.query("SELECT 1 FROM customer_contracts WHERE reservation_id = $1 AND superseded_by IS NULL AND status <> 'iptal'", [reservationId]);
-    if (open.rows.length) throw new AppError(409, "contract_exists");
-    const res = await tx.query<{ contract_no: string | null }>("SELECT contract_no FROM venue_sessions WHERE id = $1", [reservationId]);
+    const res = await tx.query<{ contract_no: string | null; stage: string; event_type: string }>("SELECT contract_no, stage, event_type FROM venue_sessions WHERE id = $1", [reservationId]);
     if (!res.rows[0]) throw new AppError(404, "not_found");
+    // Şablon belge türünü belirler; şablon seçilmemişse teklif aşamasında teklif, diğerlerinde sözleşme şablonu seçilir.
+    const wanted: DocType = isDocType(b.docType) ? b.docType : res.rows[0].stage === "teklif" ? "teklif" : "sozlesme";
+    const tpl = await pickTemplate(tx, templateId, res.rows[0].event_type, wanted);
+    // Rezervasyon başına tek açık sözleşme; teklif, protokol ve beyan belgeleri birden çok olabilir.
+    if (tpl.docType === "sozlesme") {
+      const open = await tx.query("SELECT 1 FROM customer_contracts WHERE reservation_id = $1 AND doc_type = 'sozlesme' AND superseded_by IS NULL AND status <> 'iptal'", [reservationId]);
+      if (open.rows.length) throw new AppError(409, "contract_exists");
+    }
     let no = res.rows[0].contract_no;
     if (!no) { no = await nextContractNo(tx, tenantId); await tx.query("UPDATE venue_sessions SET contract_no = $2 WHERE id = $1", [reservationId, no]); }
-    const prev = await tx.query<{ n: number }>("SELECT COALESCE(max(revision_no), 0)::int AS n FROM customer_contracts WHERE reservation_id = $1", [reservationId]);
+    const prev = await tx.query<{ n: number }>("SELECT COALESCE(max(revision_no), 0)::int AS n FROM customer_contracts WHERE reservation_id = $1 AND doc_type = $2", [reservationId, tpl.docType]);
     const revision = prev.rows[0].n + 1;
-    const fullNo = revision > 1 ? `${no}/R${revision}` : no;
-    const { snapshot, phone, eventType } = await buildSnapshot(tx, tenantId, reservationId, fullNo, revision);
-    const tpl = await pickTemplate(tx, templateId, eventType);
+    const fullNo = docNo(no, tpl.docType, revision);
+    const { snapshot, phone } = await buildSnapshot(tx, tenantId, reservationId, fullNo, revision, tpl.docType);
     const doc = renderDoc(tpl.layout, snapshot);
     const id = randomUUID();
     await tx.query(
       `INSERT INTO customer_contracts (id, tenant_id, customer_phone, template_id, title, body, status, kind, contract_no, reservation_id, template_version_id, template_version, template_title,
-         snapshot, content_hash, sign_method, revision_no)
-       VALUES ($1, $2, $3, $4, $5, $6, 'taslak', 'salon', $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+         snapshot, content_hash, sign_method, revision_no, doc_type)
+       VALUES ($1, $2, $3, $4, $5, $6, 'taslak', 'salon', $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
       [id, tenantId, phone, tpl.id, doc.title.slice(0, 120).padEnd(2, "."), docText(doc).slice(0, 20000) || "-", fullNo, reservationId, tpl.versionId, tpl.version, tpl.title,
-        JSON.stringify(snapshot), contentHash(tpl.layout, snapshot), method, revision],
+        JSON.stringify(snapshot), contentHash(tpl.layout, snapshot), method, revision, tpl.docType],
     );
     await event(tx, tenantId, id, "olusturuldu", actor ?? null, { template: tpl.title, version: tpl.version, signMethod: method });
     await audit(tx, tenantId, actor, "contract.create", id, { reservationId, templateVersion: tpl.version });
@@ -401,8 +442,10 @@ export async function refreshVenueContract(db: Db, tenantId: string, id: string,
     const row = await loadRow(tx, id);
     if (row.status !== "taslak") throw new AppError(409, "locked");
     if (!row.reservation_id) throw new AppError(409, "no_reservation");
-    const { snapshot, eventType } = await buildSnapshot(tx, tenantId, String(row.reservation_id), String(row.contract_no), Number(row.revision_no));
-    const tpl = await pickTemplate(tx, typeof b.templateId === "string" && b.templateId ? b.templateId : String(row.template_id ?? "") || null, eventType);
+    const docType = (isDocType(row.doc_type) ? row.doc_type : "sozlesme") as DocType;
+    const { snapshot, eventType } = await buildSnapshot(tx, tenantId, String(row.reservation_id), String(row.contract_no), Number(row.revision_no), docType);
+    const tpl = await pickTemplate(tx, typeof b.templateId === "string" && b.templateId ? b.templateId : String(row.template_id ?? "") || null, eventType, docType);
+    if (tpl.docType !== docType) throw new AppError(422, "validation", ["templateId"]); // belge türü değişmez
     const method: SignMethod = b.signMethod === "islak" || b.signMethod === "dijital" ? b.signMethod : (row.sign_method as SignMethod);
     const doc = renderDoc(tpl.layout, snapshot);
     await tx.query(
@@ -590,10 +633,10 @@ export async function reviseVenueContract(db: Db, tenantId: string, id: string, 
     }
     // Yeni kayıt açılabilsin diye eski kayıt "yerine geçildi" olarak işaretlenir (aşağıda yeni kimlikle güncellenir).
     await tx.query("UPDATE customer_contracts SET superseded_by = 'pending' WHERE id = $1", [id]);
-    return { reservationId: String(row.reservation_id), templateId: row.template_id ? String(row.template_id) : null, method: String(row.sign_method) };
+    return { reservationId: String(row.reservation_id), templateId: row.template_id ? String(row.template_id) : null, method: String(row.sign_method), docType: String(row.doc_type) };
   });
   try {
-    const nid = await createVenueContract(db, tenantId, { reservationId: old.reservationId, templateId: old.templateId ?? undefined, signMethod: old.method }, actor);
+    const nid = await createVenueContract(db, tenantId, { reservationId: old.reservationId, templateId: old.templateId ?? undefined, signMethod: old.method, docType: old.docType }, actor);
     await withTenant(db, tenantId, async (tx) => {
       await tx.query("UPDATE customer_contracts SET superseded_by = $2 WHERE id = $1", [id, nid]);
       await tx.query("UPDATE customer_contracts SET revision_of = $2 WHERE id = $1", [nid, id]);
@@ -607,13 +650,13 @@ export async function reviseVenueContract(db: Db, tenantId: string, id: string, 
 }
 
 // ---------- Listeleme ve ayrıntı ----------
-export interface ContractFilter { from?: string; to?: string; q?: string; eventType?: string; sign?: string; status?: string; reservationId?: string }
+export interface ContractFilter { from?: string; to?: string; q?: string; eventType?: string; sign?: string; status?: string; reservationId?: string; docType?: string }
 export async function listVenueContracts(db: Db, tenantId: string, f: ContractFilter = {}): Promise<ContractListRow[]> {
   await gate(db, tenantId);
   const d = (s?: string) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
   return withTenant(db, tenantId, async (tx) => {
     const r = await tx.query<Record<string, unknown>>(
-      `SELECT c.id, c.contract_no, c.customer_phone, c.snapshot, c.sign_method, c.status, c.created_at, c.reservation_id, c.revision_no, c.superseded_by, c.sign_expires_at, c.sent_at,
+      `SELECT c.id, c.contract_no, c.customer_phone, c.snapshot, c.sign_method, c.status, c.created_at, c.reservation_id, c.revision_no, c.superseded_by, c.sign_expires_at, c.sent_at, c.doc_type,
               COALESCE((SELECT array_agg(party) FROM contract_signatures s WHERE s.contract_id = c.id), '{}') AS parties
        FROM customer_contracts c
        WHERE c.kind = 'salon'
@@ -623,8 +666,9 @@ export async function listVenueContracts(db: Db, tenantId: string, f: ContractFi
          AND ($5::text IS NULL OR ($5 = 'bekliyor' AND c.status IN ('imza_bekliyor', 'kismen_imzalandi')) OR ($5 = 'imzali' AND c.status IN ('imzalandi', 'tamamlandi')) OR ($5 = 'dijital' AND c.sign_method = 'dijital') OR ($5 = 'islak' AND c.sign_method = 'islak'))
          AND ($6::text IS NULL OR c.status = $6)
          AND ($7::text IS NULL OR c.reservation_id = $7)
+         AND ($8::text IS NULL OR c.doc_type = $8)
        ORDER BY c.created_at DESC LIMIT 300`,
-      [d(f.from), d(f.to), f.q?.trim() ? f.q.trim().slice(0, 60) : null, f.eventType || null, f.sign || null, f.status || null, f.reservationId || null],
+      [d(f.from), d(f.to), f.q?.trim() ? f.q.trim().slice(0, 60) : null, f.eventType || null, f.sign || null, f.status || null, f.reservationId || null, isDocType(f.docType) ? f.docType : null],
     );
     return r.rows.map(toListRow);
   });
@@ -637,6 +681,7 @@ function toListRow(x: Record<string, unknown>): ContractListRow {
     createdAt: new Date(x.created_at as string).toISOString(), reservationId: x.reservation_id ? String(x.reservation_id) : null, revisionNo: Number(x.revision_no),
     superseded: Boolean(x.superseded_by), signExpiresAt: x.sign_expires_at ? new Date(x.sign_expires_at as string).toISOString() : null,
     sentAt: x.sent_at ? new Date(x.sent_at as string).toISOString() : null, signedParties: (x.parties as string[]) ?? [],
+    docType: isDocType(x.doc_type) ? x.doc_type : "sozlesme",
   };
 }
 
@@ -692,7 +737,7 @@ export async function contractDocument(db: Db, tenantId: string, id: string, doc
 // Rezervasyonun güncel sözleşmesi (rezervasyon ekranı için).
 export async function reservationContract(db: Db, tenantId: string, reservationId: string): Promise<{ id: string; no: string; status: ContractStatus } | null> {
   const r = await withTenant(db, tenantId, (tx) => tx.query<Record<string, unknown>>(
-    "SELECT id, contract_no, status FROM customer_contracts WHERE kind = 'salon' AND reservation_id = $1 AND superseded_by IS NULL ORDER BY created_at DESC LIMIT 1", [reservationId]));
+    "SELECT id, contract_no, status FROM customer_contracts WHERE kind = 'salon' AND doc_type = 'sozlesme' AND reservation_id = $1 AND superseded_by IS NULL ORDER BY created_at DESC LIMIT 1", [reservationId]));
   const x = r.rows[0];
   return x ? { id: String(x.id), no: String(x.contract_no), status: x.status as ContractStatus } : null;
 }

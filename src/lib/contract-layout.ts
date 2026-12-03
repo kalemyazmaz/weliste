@@ -1,9 +1,17 @@
 // Düğün salonu sözleşmesi: şablon düzeni, değişkenler, hazır maddeler ve belge çözümleme.
 // Veritabanı bağımlılığı yok: panel önizlemesi, müşteri imza sayfası ve PDF üretimi aynı çözümlemeyi kullanır.
 
-export type BlockType = "heading" | "text" | "clause" | "parties" | "event_table" | "menu_table" | "payment_table" | "signatures" | "page_break";
+export type BlockType = "heading" | "text" | "clause" | "parties" | "event_table" | "menu_table" | "payment_table" | "offer_table" | "signatures" | "page_break";
 export interface Block { id: string; type: BlockType; title?: string; text?: string }
-export interface Layout { title: string; description: string; showLogo: boolean; showBusiness: boolean; blocks: Block[] }
+// Belge türü: sözleşme (rezervasyon başına tek açık), teklif (teklif aşamasında da hazırlanır), protokol / ek ve beyan (birden çok olabilir).
+export type DocType = "sozlesme" | "teklif" | "protokol" | "beyan";
+export const DOC_TYPES: Array<{ key: DocType; label: string; prefix: string }> = [
+  { key: "sozlesme", label: "Sözleşme", prefix: "" }, { key: "teklif", label: "Teklif", prefix: "T" },
+  { key: "protokol", label: "Protokol / ek", prefix: "P" }, { key: "beyan", label: "Beyan / onay metni", prefix: "B" },
+];
+export const docTypeLabel = (d: string | null | undefined) => DOC_TYPES.find((x) => x.key === (d || "sozlesme"))?.label ?? "Sözleşme";
+export const isDocType = (v: unknown): v is DocType => typeof v === "string" && DOC_TYPES.some((x) => x.key === v);
+export interface Layout { title: string; description: string; showLogo: boolean; showBusiness: boolean; blocks: Block[]; docType?: DocType }
 
 export const BLOCK_TYPES: Array<{ type: BlockType; label: string; hint: string }> = [
   { type: "clause", label: "Madde", hint: "Numaralı sözleşme maddesi" },
@@ -13,6 +21,7 @@ export const BLOCK_TYPES: Array<{ type: BlockType; label: string; hint: string }
   { type: "event_table", label: "Organizasyon bilgileri", hint: "Tarih, saat, salon, kişi, paket" },
   { type: "menu_table", label: "Menü ve hizmetler", hint: "Paket menüsü, ikame ve ekler" },
   { type: "payment_table", label: "Ücret ve ödeme tablosu", hint: "Tutar, kapora, ödemeler, taksitler" },
+  { type: "offer_table", label: "Fiyat ve ödeme seçenekleri", hint: "Liste fiyatı, indirim, peşin ve kaporalı fiyat (teklif için)" },
   { type: "signatures", label: "İmza alanları", hint: "İşletme ve müşteri imzası" },
   { type: "page_break", label: "Sayfa sonu", hint: "Sonraki içerik yeni sayfada" },
 ];
@@ -40,6 +49,12 @@ export const VARIABLES: Array<{ key: string; label: string }> = [
   { key: "isletme_telefonu", label: "İşletme telefonu" },
   { key: "sozlesme_numarasi", label: "Sözleşme numarası" },
   { key: "sozlesme_tarihi", label: "Sözleşme tarihi" },
+  { key: "teklif_gecerlilik_tarihi", label: "Teklif geçerlilik tarihi" },
+  { key: "liste_fiyati", label: "Liste fiyatı" },
+  { key: "indirim", label: "İndirim" },
+  { key: "pesin_fiyat", label: "Peşin fiyat" },
+  { key: "kaporali_fiyat", label: "Kaporalı fiyat" },
+  { key: "on_odeme_tutari", label: "Ön ödeme (kapora) tutarı" },
 ];
 
 // Sözleşme anındaki verilerin değişmez görüntüsü.
@@ -55,8 +70,10 @@ export interface Snapshot {
   finance: {
     listTl: number; discountTl: number; pesinDiscountTl: number; totalTl: number; depositTl: number; paidTl: number; balanceTl: number;
     option: string; payments: Array<{ date: string; label: string; amountTl: number }>; installments: Array<{ title: string; dueDate: string; amountTl: number }>; lastDue: string | null;
+    // Ödeme seçenekleri (teklif için): peşin indirimli ve kaporalı fiyat, önerilen ön ödeme.
+    pesinTl?: number; pesinPct?: number; kaporaliTl?: number; kaporaliDepositTl?: number; depositPct?: number;
   };
-  contract: { no: string; date: string; revision: number };
+  contract: { no: string; date: string; revision: number; docType?: DocType; validUntil?: string };
 }
 
 export type RBlock =
@@ -84,6 +101,9 @@ export function values(s: Snapshot): Record<string, string> {
     son_odeme_tarihi: dateTr(s.finance.lastDue),
     isletme_adi: s.business.name, isletme_adresi: s.business.address, isletme_telefonu: s.business.phone,
     sozlesme_numarasi: s.contract.no, sozlesme_tarihi: dateTr(s.contract.date),
+    teklif_gecerlilik_tarihi: dateTr(s.contract.validUntil), liste_fiyati: TL(s.finance.listTl), indirim: TL(s.finance.discountTl),
+    pesin_fiyat: s.finance.pesinTl !== undefined ? TL(s.finance.pesinTl) : "", kaporali_fiyat: s.finance.kaporaliTl !== undefined ? TL(s.finance.kaporaliTl) : "",
+    on_odeme_tutari: s.finance.kaporaliDepositTl !== undefined ? TL(s.finance.kaporaliDepositTl) : "",
   };
 }
 
@@ -132,6 +152,14 @@ export function renderDoc(layout: Layout, s: Snapshot, sigs: Array<{ party: "isl
       foot.push(["Toplam sözleşme bedeli", TL(f.totalTl)], ["Kapora", TL(f.depositTl)], ["Ödenen toplam", TL(f.paidTl)], ["Kalan bakiye", TL(f.balanceTl)]);
       if (f.lastDue) foot.push(["Son ödeme tarihi", dateTr(f.lastDue)]);
       blocks.push({ type: "grid", title: b.title || "Ücret ve ödeme planı", head: ["Tarih", "Açıklama", "Tutar", "Durum"], rows, foot });
+    } else if (b.type === "offer_table") {
+      const f = s.finance;
+      const rows: Array<[string, string]> = [["Liste fiyatı", TL(f.listTl)]];
+      if (f.discountTl > 0) rows.push(["Özel indirim", `− ${TL(f.discountTl)}`]);
+      if (f.pesinTl !== undefined) rows.push([`Peşin ödemede${f.pesinPct ? ` (%${f.pesinPct} indirimli)` : ""}`, TL(f.pesinTl)]);
+      if (f.kaporaliTl !== undefined) rows.push([`Kaporalı ödemede${f.depositPct ? ` (%${f.depositPct} ön ödeme)` : ""}`, `${TL(f.kaporaliTl)}${f.kaporaliDepositTl ? ` · ön ödeme ${TL(f.kaporaliDepositTl)}` : ""}`]);
+      if (s.contract.validUntil) rows.push(["Teklif geçerlilik tarihi", dateTr(s.contract.validUntil)]);
+      blocks.push({ type: "table", title: b.title || "Fiyat ve ödeme seçenekleri", rows });
     } else if (b.type === "signatures") {
       const find = (p: "isletme" | "musteri") => sigs.find((x) => x.party === p) ?? null;
       blocks.push({ type: "signatures", parties: [
@@ -197,13 +225,7 @@ export function defaultLayout(title: string): Layout {
     ],
   };
 }
-export const PRESETS: Array<{ eventType: string; title: string }> = [
-  { eventType: "dugun", title: "Düğün Sözleşmesi" },
-  { eventType: "nisan", title: "Nişan Sözleşmesi" },
-  { eventType: "kina", title: "Kına Gecesi Sözleşmesi" },
-  { eventType: "sunnet", title: "Sünnet Organizasyonu Sözleşmesi" },
-  { eventType: "diger", title: "Özel Organizasyon Sözleşmesi" },
-];
+
 
 // Sunucu ve istemci için doğrulama: bilinmeyen alanlar atılır.
 export function parseLayout(raw: unknown): Layout | null {
@@ -222,6 +244,7 @@ export function parseLayout(raw: unknown): Layout | null {
   return {
     title, description: typeof b.description === "string" ? b.description.slice(0, 300) : "",
     showLogo: b.showLogo !== false, showBusiness: b.showBusiness !== false, blocks,
+    ...(isDocType(b.docType) ? { docType: b.docType } : {}),
   };
 }
 
@@ -233,7 +256,8 @@ export function sampleSnapshot(business: { name: string; address: string; phone:
     event: { type: "dugun", typeLabel: "Düğün", date: "2027-06-12", slot: "gece", slotLabel: "Gece", start: "19:00", end: "23:30", hall: "Ana salon", guests: 300, seating: "Yuvarlak masa", packageName: "Altın paket",
       menu: [{ category: "Ana yemek", name: "Tavuk şinitzel", mode: "ikame", replaces: "Izgara köfte" }, { category: "Tatlı", name: "Profiterol", mode: "paket", replaces: "" }], extras: [{ name: "Havai fişek", amountTl: 7500 }] },
     finance: { listTl: 230000, discountTl: 10000, pesinDiscountTl: 0, totalTl: 220000, depositTl: 66000, paidTl: 66000, balanceTl: 154000, option: "kaporali",
+      pesinTl: 198000, pesinPct: 10, kaporaliTl: 220000, kaporaliDepositTl: 66000, depositPct: 30,
       payments: [{ date: "2026-12-03", label: "Kapora", amountTl: 66000 }], installments: [{ title: "1. taksit", dueDate: "2027-02-05", amountTl: 77000 }, { title: "2. taksit", dueDate: "2027-06-05", amountTl: 77000 }], lastDue: "2027-06-05" },
-    contract: { no: "2026-001", date: new Date().toISOString().slice(0, 10), revision: 1 },
+    contract: { no: "2026-001", date: new Date().toISOString().slice(0, 10), revision: 1, validUntil: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) },
   };
 }

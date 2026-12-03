@@ -1199,9 +1199,9 @@ test("venue contracts: snapshot from reservation, tenant isolation, digital sign
   await seedBookable("vk-2", 0, true); await setSector("vk-2", "dugun-salonu");
   await withTenant(db, "vk-1", (tx) => tx.query("INSERT INTO customer_profiles (tenant_id, customer_phone, name, tc_no, address) VALUES ('vk-1', '905321230000', 'Şule & Ömer Çağlar', '12345678901', 'Gül Sok. 3, İzmir') ON CONFLICT DO NOTHING"));
   const rid = await vb.saveReservation(db, "vk-1", null, { date: "2027-08-21", slot: "gece", stage: "kesin", coupleName: "Şule & Ömer Çağlar", phone: "05321230000", guestCount: 250, hallFeeTl: 100000, depositTl: 30000 }, "x");
-  // Teklif aşamasındaki rezervasyondan sözleşme olmaz.
+  // Teklif aşamasındaki rezervasyon için teklif şablonu gerekir (henüz yok).
   const offer = await vb.saveReservation(db, "vk-1", null, { date: "2027-08-22", slot: "gece", stage: "teklif", coupleName: "Teklif Çifti", phone: "05321230001", hallFeeTl: 1 }, "x");
-  await expectAppError(vc.createVenueContract(db, "vk-1", { reservationId: offer }), 409, "reservation_is_offer");
+  await expectAppError(vc.createVenueContract(db, "vk-1", { reservationId: offer }), 422, "validation");
 
   const tpls = await vc.listContractTemplates(db, "vk-1");
   assert.equal(tpls.length, 1, "varsayılan düğün şablonu");
@@ -1278,9 +1278,28 @@ test("venue contracts: snapshot from reservation, tenant isolation, digital sign
   assert.equal((await vc.getVenueContract(db, "vk-1", nid)).status, "tamamlandi");
   assert.ok(wd.events.length >= 3, "işlem geçmişi");
   // Liste filtreleri
-  assert.equal((await vc.listVenueContracts(db, "vk-1", { q: "Şule" })).length, 2);
+  assert.equal((await vc.listVenueContracts(db, "vk-1", { q: "Şule", docType: "sozlesme" })).length, 2);
   assert.equal((await vc.listVenueContracts(db, "vk-1", { status: "tamamlandi" })).length, 1);
   assert.equal((await vc.listVenueContracts(db, "vk-2", {})).length, 0);
+  // Örnek şablonlar ve belge türleri: teklif aşamasında yalnızca teklif belgesi; protokol birden çok; numaralar türe göre.
+  const added = await vc.addSampleTemplates(db, "vk-1", "x");
+  assert.ok(added >= 14, "örnek şablonlar eklendi");
+  assert.equal(await vc.addSampleTemplates(db, "vk-1", "x"), 0, "tekrar eklenmez");
+  const all = await vc.listContractTemplates(db, "vk-1");
+  const offerTpl = all.find((t) => t.docType === "teklif")!;
+  const protoTpl = all.find((t) => t.title.startsWith("Ek Protokol"))!;
+  await expectAppError(vc.createVenueContract(db, "vk-1", { reservationId: offer, templateId: all.find((t) => t.docType === "sozlesme")!.id }), 409, "reservation_is_offer");
+  const tid = await vc.createVenueContract(db, "vk-1", { reservationId: offer }, "x");
+  const td = await vc.getVenueContract(db, "vk-1", tid);
+  assert.equal(td.docType, "teklif");
+  assert.equal(td.templateTitle, offerTpl.title);
+  assert.ok(/-T1$/.test(td.no), "teklif numarası");
+  assert.ok(td.doc.blocks.some((b) => b.type === "table" && b.rows.some(([k]) => k.startsWith("Peşin"))), "fiyat ve ödeme seçenekleri");
+  const p1 = await vc.createVenueContract(db, "vk-1", { reservationId: rid, templateId: protoTpl.id }, "x");
+  const p2 = await vc.createVenueContract(db, "vk-1", { reservationId: rid, templateId: protoTpl.id }, "x");
+  assert.ok((await vc.getVenueContract(db, "vk-1", p1)).no.endsWith("-P1"));
+  assert.ok((await vc.getVenueContract(db, "vk-1", p2)).no.endsWith("-P2"));
+  assert.equal((await vc.listVenueContracts(db, "vk-1", { docType: "protokol" })).length, 2);
   // Eski basit sözleşme ekranı salon sözleşmesini değiştiremez.
   const ct = await import("../src/lib/contracts");
   await expectAppError(ct.updateContract(db, "vk-1", id, { title: "Değişti", body: "x", status: "taslak" }), 409, "managed_contract");
