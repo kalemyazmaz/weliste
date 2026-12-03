@@ -80,7 +80,6 @@ export async function PanelShell({ tenantId, tenantName, sectorLabel, current, p
       const c = (key: Key, label: string, icon: string, path: string): NavItem => ({ key, label, icon, href: `/panel/${tenantId}/${path}` });
       groups.push({ title: "Sözleşmeler", items: [
         c("sozlesmeler", "Sözleşmeler", "doc", "sozlesmeler"),
-        c("sozlesme-olustur", "Sözleşme oluştur", "doc", "sozlesmeler/yeni"),
         ...(isOwner ? [c("sablonlarim", "Şablonlarım", "doc", "sablonlarim")] : []),
         c("imza-takibi", "İmza takibi", "users", "imza-takibi"),
         ...(isOwner ? [c("sozlesme-ayarlari", "Sözleşme ayarları", "gear", "sozlesme-ayarlari")] : []),

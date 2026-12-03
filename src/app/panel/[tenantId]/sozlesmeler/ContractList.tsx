@@ -1,21 +1,32 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import type { ContractListRow } from "@/lib/venue-contracts";
+import type { ContractableReservation, ContractListRow } from "@/lib/venue-contracts";
+import { NewContract } from "./yeni/NewContract";
 import { EVENT_TYPES } from "@/lib/venue-quote";
 import { ContractMenu, METHOD_LABEL, STATUS_LABEL, StatusChip, TL, dayTr } from "./actions";
 
 type F = { bas: string; bit: string; q: string; tur: string; imza: string; durum: string };
 
 // Sözleşme listesi: filtreler (tarih aralığı, müşteri, organizasyon türü, imza ve sözleşme durumu) ve satır işlemleri.
-export function ContractList({ tenantId, items, filter }: { tenantId: string; items: ContractListRow[]; filter: F }) {
+type Create = { open: boolean; preselect: string | null; reservations: ContractableReservation[]; templates: Array<{ id: string; title: string; eventType: string | null; isDefault: boolean; version: number }>; defaultMethod: "dijital" | "islak"; isOwner: boolean };
+
+export function ContractList({ tenantId, items, filter, create }: { tenantId: string; items: ContractListRow[]; filter: F; create: Create }) {
   const active = Object.values(filter).some(Boolean);
+  const [creating, setCreating] = useState(create.open);
   return (
     <div className="ctr">
       <div className="ctr-top">
         <p className="ca-muted">{items.length} sözleşme{active ? " (filtreli)" : ""}</p>
-        <Link className="btn btn--primary" href={`/panel/${tenantId}/sozlesmeler/yeni`}>+ Sözleşme oluştur</Link>
+        <button type="button" className={creating ? "btn btn--ghost" : "btn btn--primary"} aria-expanded={creating} onClick={() => setCreating(!creating)}>{creating ? "Vazgeç" : "+ Sözleşme oluştur"}</button>
       </div>
+      {creating && (
+        <section className="ctr-create" aria-label="Sözleşme oluştur">
+          <h2>Yeni sözleşme</h2>
+          <NewContract tenantId={tenantId} reservations={create.reservations} templates={create.templates} defaultMethod={create.defaultMethod} preselect={create.preselect} isOwner={create.isOwner} />
+        </section>
+      )}
       <form className="ctr-filter" method="get">
         <label className="ap-field">Müşteri / no<input className="ap-input" name="q" defaultValue={filter.q} placeholder="Ad, telefon ya da sözleşme no" /></label>
         <label className="ap-field">Organizasyon başlangıç<input className="ap-input" type="date" name="bas" defaultValue={filter.bas} /></label>

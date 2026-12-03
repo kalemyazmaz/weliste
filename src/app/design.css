@@ -3372,3 +3372,6 @@ body { --font-display: var(--font-sans); }
 @media print { .pn-side, .pn-topbar, .ctd-head__acts, .ctd-step, .ctd-side, .cte-edit, .sgn-form, .pv-top { display: none !important; } .ctd-paper, .sgn-paper { background: none; padding: 0; } .cdoc { box-shadow: none; } }
 .ctd-side .rv-price { grid-template-columns: max-content minmax(0, 1fr); }
 .ctd-side .rv-price dt { white-space: nowrap; }
+.ctr-create { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-left: 4px solid #0E3A47; border-radius: var(--r-card); background: var(--surface); }
+.ctr-create h2 { margin: 0; font-size: 1.15rem; }
+.ctr-create .dr-sec { border-color: var(--hairline); }
