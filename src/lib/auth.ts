@@ -5,6 +5,7 @@ import { Db } from "./db";
 import { AppError } from "./errors";
 import { queueEmail } from "./mailer";
 import { isSectorKey } from "./sectors";
+import { PROVINCES, isValidLocation } from "./tr-locations";
 import { assertNotLocked, clearFailures, ipKeys, keyHash, recordFailure } from "./security";
 
 const scryptAsync = promisify(scryptCb) as unknown as (
@@ -91,7 +92,7 @@ export async function login(
 // Creates a user and a new tenant with the user as owner, then starts a session.
 export async function signup(
   db: Db,
-  input: { email: unknown; password: unknown; tenantName: unknown; city: unknown; sector?: unknown },
+  input: { email: unknown; password: unknown; tenantName: unknown; ownerName?: unknown; city: unknown; district?: unknown; sector?: unknown },
   ip: string | null = null,
 ): Promise<{ token: string; userId: string; tenantId: string }> {
   const keys = ipKeys("signup-ip", ip);
@@ -102,9 +103,14 @@ export async function signup(
   const password = validatePassword(input.password);
   const tenantName = typeof input.tenantName === "string" ? input.tenantName.trim() : "";
   const city = typeof input.city === "string" ? input.city.trim() : "";
+  const district = typeof input.district === "string" ? input.district.trim() : "";
+  const ownerName = typeof input.ownerName === "string" ? input.ownerName.trim().replace(/\s+/g, " ") : "";
   const bad: string[] = [];
   if (tenantName.length < 2 || tenantName.length > 120) bad.push("tenantName");
-  if (city.length < 2 || city.length > 60) bad.push("city");
+  if (ownerName.length < 3 || ownerName.length > 120) bad.push("ownerName");
+  // İl ve ilçe yalnızca Türkiye listesinden seçilir.
+  if (!PROVINCES.includes(city)) bad.push("city", "district");
+  else if (!isValidLocation(city, district)) bad.push("district");
   // Randevu sektörü verilirse işletme 'randevu' türünde kaydedilir ve düğün türü dikkate alınmaz.
   // Randevu sektörü zorunludur; geçerli bir anahtar olmalıdır.
   const sector = typeof input.sector === "string" && isSectorKey(input.sector) ? input.sector : null;
@@ -124,8 +130,8 @@ export async function signup(
     await db.transaction(async (tx) => {
       await tx.query("INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)", [userId, email, hash]);
       await tx.query(
-        "INSERT INTO tenants (id, name, city, plan, sector, approval_status, approved_at, plan_status, plan_started_at) VALUES ($1, $2, $3, 'starter', $4, $5, CASE WHEN $5 = 'approved' THEN now() END, 'trial', current_date)",
-        [tenantId, tenantName, city, sector, approval],
+        "INSERT INTO tenants (id, name, city, district, owner_name, plan, sector, approval_status, approved_at, plan_status, plan_started_at) VALUES ($1, $2, $3, $6, $7, 'starter', $4, $5, CASE WHEN $5 = 'approved' THEN now() END, 'trial', current_date)",
+        [tenantId, tenantName, city, sector, approval, district, ownerName],
       );
       await tx.query("INSERT INTO memberships (tenant_id, user_id, role) VALUES ($1, $2, 'owner')", [tenantId, userId]);
     });

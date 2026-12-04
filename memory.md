@@ -394,3 +394,8 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - T.C. kimlik no panelde maskeli; yalnızca sözleşme belgesine tam yazılır. Belgeler veritabanında, yalnızca yetkili API ile sunulur (herkese açık adres yok).
 - Henüz yok: güvenli e-imza sağlayıcısı entegrasyonu, şablonda sürükle-bırak (sıralama okla), e-posta ile gönderim.
 - 2026-12-03 ek: Belge türleri (`customer_contracts.doc_type`, şablonda `layout.docType`): sözleşme (rezervasyon başına tek açık; revizyon `/R2`), teklif (`-T1`; teklif aşamasındaki rezervasyondan yalnız teklif), protokol / ek (`-P1`, birden çok), beyan (`-B1`, birden çok). Örnek şablon kütüphanesi `src/lib/contract-presets.ts` (15 şablon: 7 organizasyon sözleşmesi, Fiyat Teklifi, 5 protokol, 2 beyan); Örnek şablonlar her salon işletmesine sözleşme sayfaları ilk açıldığında bir kez, yayınlanmış olarak eklenir (`contract_settings.samples_seeded`); Şablonlarım’daki "Tüm örnek şablonları ekle" ad üzerinden eksikleri tamamlar. Teklif için değişkenler: teklif_gecerlilik_tarihi (7 gün), liste_fiyati, indirim, pesin_fiyat, kaporali_fiyat, on_odeme_tutari; blok "Fiyat ve ödeme seçenekleri". Metinler genel taslaktır; işletmenin hukuk danışmanına gösterilmesi önerildi.
+
+## Firma kaydı: yetkili, il ve ilçe (2026-12-05)
+- Kayıt formunda "Firma yetkilisi" (ad soyad, zorunlu), İl ve İlçe seçimi (yazarak değil, listeden). İl `tenants.city`, ilçe `tenants.district`, yetkili `tenants.owner_name`.
+- Liste: `src/lib/tr-locations.ts` (81 il, 973 ilçe; TurkiyeAPI verisi, 2026-12-04 alındı, sayılar doğrulandı). Sunucu ili ve ilçenin o ile ait olduğunu doğrular.
+- Henüz yok: işletme profilinde il/ilçe değiştirme ve yönetici panelinde yetkili/ilçe gösterimi.

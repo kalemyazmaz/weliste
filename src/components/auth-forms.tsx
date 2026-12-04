@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Field } from "./auth-ui";
+import { PROVINCES, districtsOf } from "@/lib/tr-locations";
 
 // Ortak istek yardımcısı; sunucu hata kodunu okunur Türkçe mesaja çevirir.
 async function post(url: string, body: unknown) {
@@ -24,11 +25,14 @@ const ERRORS: Record<string, string> = {
 async function errorText(res: Response) {
   const body = (await res.json().catch(() => ({}))) as { error?: string; fields?: string[] };
   const base = ERRORS[body.error ?? ""] ?? "Bir sorun oluştu. Lütfen tekrar deneyin.";
-  return body.fields?.length ? `${base} (${body.fields.join(", ")})` : base;
+  const names: Record<string, string> = { tenantName: "işletme adı", ownerName: "firma yetkilisi", city: "il", district: "ilçe", sector: "sektör", email: "e-posta", password: "şifre" };
+  return body.fields?.length ? `${base} (${[...new Set(body.fields.map((f) => names[f] ?? f))].join(", ")})` : base;
 }
 
 export function SignupForm({ sectors }: { sectors: Array<{ key: string; label: string }> }) {
   const [error, setError] = useState<string | null>(null);
+  const [province, setProvince] = useState("");
+  const [district, setDistrict] = useState("");
   const [busy, setBusy] = useState(false);
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -45,8 +49,22 @@ export function SignupForm({ sectors }: { sectors: Array<{ key: string; label: s
   }
   return (
     <form onSubmit={onSubmit} className="form card">
-      <Field label="İşletme adı"><input className="input" name="tenantName" required minLength={2} /></Field>
-      <Field label="Şehir"><input className="input" name="city" required minLength={2} /></Field>
+      <Field label="İşletme adı"><input className="input" name="tenantName" required minLength={2} maxLength={120} autoComplete="organization" /></Field>
+      <Field label="Firma yetkilisi" hint="Ad soyad"><input className="input" name="ownerName" required minLength={3} maxLength={120} autoComplete="name" /></Field>
+      <div className="form__row">
+        <Field label="İl">
+          <select className="select" name="city" required value={province} onChange={(e) => { setProvince(e.target.value); setDistrict(""); }}>
+            <option value="" disabled>İl seçin</option>
+            {PROVINCES.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </Field>
+        <Field label="İlçe">
+          <select className="select" name="district" required value={district} disabled={!province} onChange={(e) => setDistrict(e.target.value)}>
+            <option value="" disabled>{province ? "İlçe seçin" : "Önce il seçin"}</option>
+            {districtsOf(province).map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+        </Field>
+      </div>
       <Field label="Sektör">
         <select className="select" name="sector" required defaultValue={sectors[0]?.key}>
           {sectors.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}

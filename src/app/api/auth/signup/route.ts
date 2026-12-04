@@ -11,7 +11,9 @@ export async function POST(req: Request) {
       email: body?.email,
       password: body?.password,
       tenantName: body?.tenantName,
+      ownerName: body?.ownerName,
       city: body?.city,
+      district: body?.district,
       sector: body?.sector,
     }, clientIp(req));
     return Response.json({ ok: true, tenantId }, { status: 201, headers: { "Set-Cookie": sessionCookie(token, isHttpsRequest(req)) } });

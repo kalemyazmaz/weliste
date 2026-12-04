@@ -113,11 +113,11 @@ test("login: a success clears the email failure counter", async () => {
 });
 
 test("signup: creates a tenant with the user as owner and rejects duplicates", async () => {
-  const r = await signup(db, { email: "yeni@ornek.com", password: "cok-guclu-sifre", tenantName: "Yeni Salon", city: "Bursa", sector: "sac-makyaj" }, "ip-su-1");
+  const r = await signup(db, { email: "yeni@ornek.com", password: "cok-guclu-sifre", tenantName: "Yeni Salon", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "sac-makyaj" }, "ip-su-1");
   assert.equal(await membershipRole(db, r.userId, r.tenantId), "owner");
   assert.ok((await currentUser(db, r.token))?.id === r.userId);
   await expectAppError(
-    signup(db, { email: "yeni@ornek.com", password: "cok-guclu-sifre", tenantName: "Başka", city: "Bursa", sector: "sac-makyaj" }, "ip-su-2"),
+    signup(db, { email: "yeni@ornek.com", password: "cok-guclu-sifre", tenantName: "Başka", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "sac-makyaj" }, "ip-su-2"),
     409,
     "email_taken",
   );
@@ -125,12 +125,12 @@ test("signup: creates a tenant with the user as owner and rejects duplicates", a
 
 test("signup: weak password and bad fields are rejected", async () => {
   await expectAppError(
-    signup(db, { email: "zayif@ornek.com", password: "kisa", tenantName: "Salon", city: "Bursa", sector: "sac-makyaj" }, "ip-su-3"),
+    signup(db, { email: "zayif@ornek.com", password: "kisa", tenantName: "Salon", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "sac-makyaj" }, "ip-su-3"),
     422,
     "validation",
   );
   await expectAppError(
-    signup(db, { email: "gecersiz", password: "cok-guclu-sifre", tenantName: "Salon", city: "Bursa", sector: "sac-makyaj" }, "ip-su-4"),
+    signup(db, { email: "gecersiz", password: "cok-guclu-sifre", tenantName: "Salon", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "sac-makyaj" }, "ip-su-4"),
     422,
     "validation",
   );
@@ -139,13 +139,13 @@ test("signup: weak password and bad fields are rejected", async () => {
 test("signup: repeated attempts from one IP are throttled", async () => {
   for (let i = 0; i < 5; i++) {
     await expectAppError(
-      signup(db, { email: `spam${i}@ornek.com`, password: "kisa", tenantName: "Salon", city: "Bursa", sector: "sac-makyaj" }, "ip-spam"),
+      signup(db, { email: `spam${i}@ornek.com`, password: "kisa", tenantName: "Salon", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "sac-makyaj" }, "ip-spam"),
       422,
       "validation",
     );
   }
   await expectAppError(
-    signup(db, { email: "spam9@ornek.com", password: "cok-guclu-sifre", tenantName: "Salon", city: "Bursa", sector: "sac-makyaj" }, "ip-spam"),
+    signup(db, { email: "spam9@ornek.com", password: "cok-guclu-sifre", tenantName: "Salon", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "sac-makyaj" }, "ip-spam"),
     429,
     "too_many_attempts",
   );
@@ -256,11 +256,11 @@ test("audit: service changes are recorded with the actor, visible only to their 
 });
 
 test("signup: a randevu sector is required and stored; an unknown sector is rejected", async () => {
-  const ok = await signup(db, { email: "sek-ok@test.com", password: "Guclu-Parola-1", tenantName: "Sektörlü", city: "Ankara", sector: "fotografci" });
+  const ok = await signup(db, { email: "sek-ok@test.com", password: "Guclu-Parola-1", tenantName: "Sektörlü", city: "Ankara", district: "Çankaya", ownerName: "Ayşe Yılmaz", sector: "fotografci" });
   const row = await db.transaction((tx) => tx.query<{ sector: string }>("SELECT sector FROM tenants WHERE id = $1", [ok.tenantId]));
   assert.equal(row.rows[0].sector, "fotografci");
-  await expectAppError(signup(db, { email: "sek-yok@test.com", password: "Guclu-Parola-1", tenantName: "Sektörsüz", city: "Ankara" }), 422, "validation");
-  await expectAppError(signup(db, { email: "sek-bad@test.com", password: "Guclu-Parola-1", tenantName: "Yanlış", city: "Ankara", sector: "x" }), 422, "validation");
+  await expectAppError(signup(db, { email: "sek-yok@test.com", password: "Guclu-Parola-1", tenantName: "Sektörsüz", city: "Ankara", district: "Çankaya", ownerName: "Ayşe Yılmaz" }), 422, "validation");
+  await expectAppError(signup(db, { email: "sek-bad@test.com", password: "Guclu-Parola-1", tenantName: "Yanlış", city: "Ankara", district: "Çankaya", ownerName: "Ayşe Yılmaz", sector: "x" }), 422, "validation");
 });
 
 
@@ -584,7 +584,7 @@ test("edit: services and staff can be updated, validated, and are tenant-scoped"
 test("members: invite creates a staff membership and queues a set-password email; owner cannot be removed", async () => {
   const { inviteMember, listMembers, removeMember } = await import("../src/lib/members");
   const { signup } = await import("../src/lib/auth");
-  const own = await signup(db, { email: "sahip-ekip@test.com", password: "Guclu-Parola-1", tenantName: "Ekipli", city: "Ankara", sector: "sac-makyaj" });
+  const own = await signup(db, { email: "sahip-ekip@test.com", password: "Guclu-Parola-1", tenantName: "Ekipli", city: "Ankara", district: "Çankaya", ownerName: "Ayşe Yılmaz", sector: "sac-makyaj" });
   await inviteMember(db, own.tenantId, "calisan@test.com", "http://app.test", own.userId);
   const members = await listMembers(db, own.tenantId);
   assert.equal(members.length, 2);
@@ -679,7 +679,7 @@ test("roles: owners can do everything; staff can only manage appointments and cu
 test("roles: an invited member is staff and cannot be given owner powers by the invite flow", async () => {
   const { inviteMember, listMembers } = await import("../src/lib/members");
   const { signup } = await import("../src/lib/auth");
-  const own = await signup(db, { email: "rol-sahip@test.com", password: "Guclu-Parola-1", tenantName: "Rolcü", city: "Ankara", sector: "sac-makyaj" });
+  const own = await signup(db, { email: "rol-sahip@test.com", password: "Guclu-Parola-1", tenantName: "Rolcü", city: "Ankara", district: "Çankaya", ownerName: "Ayşe Yılmaz", sector: "sac-makyaj" });
   await inviteMember(db, own.tenantId, "rol-uye@test.com", "http://app.test", own.userId);
   const uye = (await listMembers(db, own.tenantId)).find((m) => m.email === "rol-uye@test.com")!;
   assert.equal(uye.role, "staff");
@@ -1309,6 +1309,21 @@ test("venue contracts: snapshot from reservation, tenant isolation, digital sign
   const pdfMod = await import("../src/lib/contract-pdf");
   const bytes = await pdfMod.contractPdf(lay.renderDoc(lay.defaultLayout("Kına Gecesi Sözleşmesi"), lay.sampleSnapshot({ name: "Çağrı Düğün Salonu", address: "İğdır", phone: "0", logo: null })));
   assert.ok(bytes.length > 5000);
+});
+
+test("signup: owner name required; province and district must come from the Turkey list and match", async () => {
+  const loc = await import("../src/lib/tr-locations");
+  assert.equal(loc.PROVINCES.length, 81);
+  assert.equal(Object.values(loc.TR_LOCATIONS).reduce((a, d) => a + d.length, 0), 973);
+  assert.ok(loc.isValidLocation("İzmir", "Karşıyaka"));
+  assert.ok(!loc.isValidLocation("İzmir", "Kadıköy"));
+  const base = { password: "Guclu-Parola-1", tenantName: "Konum Salonu", sector: "fotografci" };
+  await expectAppError(signup(db, { ...base, email: "konum1@test.com", city: "Izmir", district: "Karşıyaka", ownerName: "Ali Veli" }, "ip-loc-1"), 422, "validation");
+  await expectAppError(signup(db, { ...base, email: "konum2@test.com", city: "İzmir", district: "Kadıköy", ownerName: "Ali Veli" }, "ip-loc-2"), 422, "validation");
+  await expectAppError(signup(db, { ...base, email: "konum3@test.com", city: "İzmir", district: "Karşıyaka", ownerName: "" }, "ip-loc-3"), 422, "validation");
+  const ok = await signup(db, { ...base, email: "konum4@test.com", city: "İzmir", district: "Karşıyaka", ownerName: "  Ali   Veli " }, "ip-loc-4");
+  const r = await db.transaction((tx) => tx.query<{ city: string; district: string; owner_name: string }>("SELECT city, district, owner_name FROM tenants WHERE id = $1", [ok.tenantId]));
+  assert.deepEqual(r.rows[0], { city: "İzmir", district: "Karşıyaka", owner_name: "Ali Veli" });
 });
 
 test("venue inquiries: only published venues accept requests; validation and status updates", async () => {
@@ -2253,17 +2268,17 @@ test("signup: closed signups are refused; new firms wait for approval; inactive 
   const { signup } = await import("../src/lib/auth");
   const { saveSiteSetting } = await import("../src/lib/site");
   const ap = await import("../src/lib/admin-platform");
-  const r = await signup(db, { email: "onay@ornek.com", password: "cok-guclu-sifre", tenantName: "Onay Salon", city: "Bursa", sector: "dugun-salonu" }, "ip-onay-1");
+  const r = await signup(db, { email: "onay@ornek.com", password: "cok-guclu-sifre", tenantName: "Onay Salon", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "dugun-salonu" }, "ip-onay-1");
   const t = (await ap.listAdminTenants(db)).find((x) => x.id === r.tenantId)!;
   assert.equal(t.approvalStatus, "pending");
   assert.equal(t.planStatus, "trial");
   await ap.saveSectorSetting(db, undefined, "dugun-salonu", { label: "Düğün salonu", intro: "", listingNoun: "Düğün salonları", active: false, sort: 0 });
-  await expectAppError(signup(db, { email: "pasif@ornek.com", password: "cok-guclu-sifre", tenantName: "Pasif", city: "Bursa", sector: "dugun-salonu" }, "ip-onay-2"), 422, "validation");
+  await expectAppError(signup(db, { email: "pasif@ornek.com", password: "cok-guclu-sifre", tenantName: "Pasif", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "dugun-salonu" }, "ip-onay-2"), 422, "validation");
   await ap.saveSectorSetting(db, undefined, "dugun-salonu", { label: "Düğün salonu", intro: "", listingNoun: "Düğün salonları", active: true, sort: 0 });
   await saveSiteSetting(db, "general", { contactEmail: "", contactPhone: "", signupsOpen: false, requireApproval: true, maintenanceNote: "" });
-  await expectAppError(signup(db, { email: "kapali@ornek.com", password: "cok-guclu-sifre", tenantName: "Kapalı", city: "Bursa", sector: "fotografci" }, "ip-onay-3"), 403, "signups_closed");
+  await expectAppError(signup(db, { email: "kapali@ornek.com", password: "cok-guclu-sifre", tenantName: "Kapalı", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "fotografci" }, "ip-onay-3"), 403, "signups_closed");
   await saveSiteSetting(db, "general", { contactEmail: "destek@weliste.test", contactPhone: "", signupsOpen: true, requireApproval: false, maintenanceNote: "" });
-  const r2 = await signup(db, { email: "direkt@ornek.com", password: "cok-guclu-sifre", tenantName: "Direkt", city: "Bursa", sector: "fotografci" }, "ip-onay-4");
+  const r2 = await signup(db, { email: "direkt@ornek.com", password: "cok-guclu-sifre", tenantName: "Direkt", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Yılmaz", sector: "fotografci" }, "ip-onay-4");
   assert.equal((await ap.listAdminTenants(db)).find((x) => x.id === r2.tenantId)!.approvalStatus, "approved");
   // Logo: yalnız raster veri URL'si
   await expectAppError(saveSiteSetting(db, "brand", { siteName: "W", desktopLogo: "data:image/svg+xml;base64,PHN2Zz4=", mobileLogo: "", logoHeight: 32, showName: true }), 422, "validation");
