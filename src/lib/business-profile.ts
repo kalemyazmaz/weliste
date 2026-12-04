@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { PROVINCES, isValidLocation } from "./tr-locations";
 import { Db, withTenant } from "./db";
 import { AppError } from "./errors";
 import { audit, getTenant } from "./service";
@@ -27,6 +28,7 @@ export function parseAmenities(v: unknown, strict = false): string[] | null {
 
 export interface BusinessProfile {
   name: string; sector: string | null; logo: string | null; cover: string | null; phone: string; address: string; city: string;
+  district: string; ownerName: string;
   gallery: Array<{ id: string; data: string }>;
   rating: { average: number; count: number };
   reviews: Array<{ id: string; customerName: string; rating: number; body: string; status: string; createdAt: string }>;
@@ -44,6 +46,7 @@ export async function getBusinessProfile(db: Db, tenantId: string): Promise<Busi
     const rv = await tx.query<Record<string, unknown>>("SELECT id, customer_name, rating, body, status, created_at FROM reviews ORDER BY created_at DESC LIMIT 100");
     const avg = await tx.query<{ a: string | null; n: number }>("SELECT avg(rating)::text AS a, count(*)::int AS n FROM reviews WHERE status = 'shown'");
     const row = p.rows[0] ?? {};
+    const t = await tx.query<{ district: string; owner_name: string }>("SELECT district, owner_name FROM tenants WHERE id = $1", [tenantId]);
     return {
       name: tenant.name,
       sector: tenant.sector,
@@ -52,6 +55,8 @@ export async function getBusinessProfile(db: Db, tenantId: string): Promise<Busi
       phone: String(row.phone ?? ""),
       address: String(row.address ?? ""),
       city: tenant.city,
+      district: String(t.rows[0]?.district ?? ""),
+      ownerName: String(t.rows[0]?.owner_name ?? ""),
       showServices: row.show_services !== false,
       showPrices: row.show_prices !== false,
       logoFit: parseFit(row.logo_fit),
@@ -86,6 +91,12 @@ export async function saveBusinessProfile(db: Db, tenantId: string, raw: unknown
   if ("logoFit" in b && b.logoFit !== null && logoFit === null) bad.push("logoFit");
   if ("coverFit" in b && b.coverFit !== null && coverFit === null) bad.push("coverFit");
   const logo = "logo" in b ? checkImage(b.logo, "logo") : undefined;
+  // İl ve ilçe birlikte gönderilir ve Türkiye listesinden olmalıdır; firma yetkilisi ad soyad.
+  const loc = "city" in b || "district" in b ? { city: typeof b.city === "string" ? b.city.trim() : "", district: typeof b.district === "string" ? b.district.trim() : "" } : null;
+  if (loc && !PROVINCES.includes(loc.city)) bad.push("city");
+  else if (loc && !isValidLocation(loc.city, loc.district)) bad.push("district");
+  const ownerName = "ownerName" in b ? (typeof b.ownerName === "string" ? b.ownerName.trim().replace(/\s+/g, " ") : "") : null;
+  if (ownerName !== null && (ownerName.length < 3 || ownerName.length > 120)) bad.push("ownerName");
   const cover = "cover" in b ? checkImage(b.cover, "cover") : undefined;
   if (bad.length) throw new AppError(422, "validation", bad);
   const tenant = await getTenant(db, tenantId);
@@ -103,7 +114,9 @@ export async function saveBusinessProfile(db: Db, tenantId: string, raw: unknown
         logoFit ?? null, coverFit ?? null, logoFit !== undefined || logo !== undefined, coverFit !== undefined || cover !== undefined, amenities ? JSON.stringify(amenities) : null],
     );
     if (sector) await tx.query("UPDATE tenants SET sector = $2 WHERE id = $1", [tenantId, sector]);
-    await audit(tx, tenantId, actor, "business.profile", tenantId, { sector: sector ?? null });
+    if (loc) await tx.query("UPDATE tenants SET city = $2, district = $3 WHERE id = $1", [tenantId, loc.city, loc.district]);
+    if (ownerName !== null) await tx.query("UPDATE tenants SET owner_name = $2 WHERE id = $1", [tenantId, ownerName]);
+    await audit(tx, tenantId, actor, "business.profile", tenantId, { sector: sector ?? null, city: loc?.city ?? null });
   });
   const fresh = await getTenant(db, tenantId);
   if (fresh?.sector) {

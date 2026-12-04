@@ -22,7 +22,7 @@ export function TenantsTable({ tenants, packages, initialStatus }: { tenants: Ad
     for (const t of tenants) c[t.approvalStatus] = (c[t.approvalStatus] ?? 0) + 1;
     return c;
   }, [tenants]);
-  const rows = tenants.filter((t) => (status === "all" || t.approvalStatus === status) && (!q || fold(`${t.name} ${t.city} ${t.ownerEmail}`).includes(fold(q))));
+  const rows = tenants.filter((t) => (status === "all" || t.approvalStatus === status) && (!q || fold(`${t.name} ${t.city} ${t.district} ${t.ownerName} ${t.ownerEmail}`).includes(fold(q))));
   const pkg = (id: string) => packages.find((p) => p.id === id)?.name ?? id;
 
   async function act(t: AdminTenant, s: ApprovalStatus) {
@@ -46,15 +46,15 @@ export function TenantsTable({ tenants, packages, initialStatus }: { tenants: Ad
       <Msg msg={msg} />
       <div className="adm-tablewrap">
         <table className="adm-table">
-          <thead><tr><th>İşletme</th><th>Kategori</th><th>Sahip</th><th>Paket</th><th className="num">Rezervasyon</th><th className="num">Ödeme</th><th>Durum</th><th /></tr></thead>
+          <thead><tr><th>İşletme</th><th>Kategori</th><th>Yetkili</th><th>Paket</th><th className="num">Rezervasyon</th><th className="num">Ödeme</th><th>Durum</th><th /></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={8} className="adm-empty">Kayıt yok.</td></tr>}
             {rows.map((t) => (
               <Fragment key={t.id}>
                 <tr>
-                  <td><strong>{t.name}</strong><small>{t.city} · kayıt {DAY(t.createdAt)}{t.published ? " · profili yayında" : ""}</small></td>
+                  <td><strong>{t.name}</strong><small>{[t.district, t.city].filter(Boolean).join(" / ")} · kayıt {DAY(t.createdAt)}{t.published ? " · profili yayında" : ""}</small></td>
                   <td>{t.sector ? SECTORS[t.sector as SectorKey]?.label ?? t.sector : "—"}</td>
-                  <td style={{ overflowWrap: "anywhere" }}>{t.ownerEmail || "—"}<small>{t.memberCount} üye</small></td>
+                  <td style={{ overflowWrap: "anywhere" }}>{t.ownerName ? <><b>{t.ownerName}</b><br /></> : null}{t.ownerEmail || "—"}<small>{t.memberCount} üye</small></td>
                   <td>{pkg(t.plan)}<small>{t.planEndsAt ? `bitiş ${DAY(t.planEndsAt)}` : "süresiz"}</small></td>
                   <td className="num">{NUM(t.appointmentCount)}</td>
                   <td className="num">{TL(t.paidTl)}</td>

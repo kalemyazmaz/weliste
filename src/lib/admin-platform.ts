@@ -18,7 +18,7 @@ export type PlanStatus = "trial" | "active" | "past_due" | "cancelled";
 export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = { trial: "Deneme", active: "Aktif", past_due: "Ödeme gecikti", cancelled: "İptal" };
 
 export interface AdminTenant {
-  id: string; name: string; city: string; sector: string | null; plan: string; createdAt: string;
+  id: string; name: string; city: string; district: string; ownerName: string; sector: string | null; plan: string; createdAt: string;
   approvalStatus: ApprovalStatus; approvalNote: string; approvedAt: string | null;
   planStatus: PlanStatus; planStartedAt: string | null; planEndsAt: string | null;
   ownerEmail: string; memberCount: number; published: boolean; appointmentCount: number; paidTl: number;
@@ -36,7 +36,7 @@ export async function listAdminTenants(db: Db): Promise<AdminTenant[]> {
        ORDER BY (t.approval_status = 'pending') DESC, t.created_at DESC LIMIT 1000`,
     );
     return r.rows.map((x) => ({
-      id: String(x.id), name: String(x.name), city: String(x.city), sector: x.sector ? String(x.sector) : null, plan: String(x.plan), createdAt: iso(x.created_at)!,
+      id: String(x.id), name: String(x.name), city: String(x.city), district: String(x.district ?? ""), ownerName: String(x.owner_name ?? ""), sector: x.sector ? String(x.sector) : null, plan: String(x.plan), createdAt: iso(x.created_at)!,
       approvalStatus: x.approval_status as ApprovalStatus, approvalNote: String(x.approval_note ?? ""), approvedAt: iso(x.approved_at),
       planStatus: x.plan_status as PlanStatus, planStartedAt: day(x.plan_started_at), planEndsAt: day(x.plan_ends_at),
       ownerEmail: String(x.owner_email ?? ""), memberCount: Number(x.member_count), published: Boolean(x.published), appointmentCount: Number(x.appt_count), paidTl: Number(x.paid),

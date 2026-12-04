@@ -398,4 +398,4 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 ## Firma kaydı: yetkili, il ve ilçe (2026-12-05)
 - Kayıt formunda "Firma yetkilisi" (ad soyad, zorunlu), İl ve İlçe seçimi (yazarak değil, listeden). İl `tenants.city`, ilçe `tenants.district`, yetkili `tenants.owner_name`.
 - Liste: `src/lib/tr-locations.ts` (81 il, 973 ilçe; TurkiyeAPI verisi, 2026-12-04 alındı, sayılar doğrulandı). Sunucu ili ve ilçenin o ile ait olduğunu doğrular.
-- Henüz yok: işletme profilinde il/ilçe değiştirme ve yönetici panelinde yetkili/ilçe gösterimi.
+- İşletme profilinde (Temel bilgiler) firma yetkilisi, il ve ilçe listeden değiştirilir; il ve ilçe birlikte gönderilir. Yönetici panelinde İşletmeler tablosunda yetkili adı ve ilçe / il görünür, aramaya dahildir.

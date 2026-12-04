@@ -7,9 +7,11 @@ import { resizeToDataUrl } from "@/components/image-field";
 import { ImageCard } from "./ImageCard";
 import { SECTORS, SECTOR_KEYS, type SectorKey } from "@/lib/sectors";
 import type { ImageFit } from "@/lib/image-fit";
+import { PROVINCES, districtsOf } from "@/lib/tr-locations";
 
 interface Profile {
   name: string; sector: string | null; logo: string | null; cover: string | null; phone: string; address: string; city: string;
+  district: string; ownerName: string;
   gallery: Array<{ id: string; data: string }>;
   rating: { average: number; count: number };
   reviews: Array<{ id: string; customerName: string; rating: number; body: string; status: string; createdAt: string }>;
@@ -34,6 +36,8 @@ function Toggle({ label, checked, disabled, onChange }: { label: string; checked
 export function BusinessProfileEditor({ tenantId, profile, serviceCount }: { tenantId: string; profile: Profile; serviceCount: number }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [province, setProvince] = useState(PROVINCES.includes(profile.city) ? profile.city : "");
+  const [district, setDistrict] = useState(profile.district);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function put(body: Record<string, unknown>, okText = "Kaydedildi.") {
@@ -87,14 +91,27 @@ export function BusinessProfileEditor({ tenantId, profile, serviceCount }: { ten
           onFitSave={(f) => put({ logoFit: f }, "Logo görünümü kaydedildi.")} />
         <div style={{ display: "grid", gap: 4 }}>
           <strong style={{ fontSize: "1.15rem" }}>{profile.name}</strong>
-          <span style={{ color: "var(--muted)" }}>{profile.sector && SECTOR_KEYS.includes(profile.sector as SectorKey) ? SECTORS[profile.sector as SectorKey].label : "Sektör seçilmedi"} · {profile.city}</span>
+          <span style={{ color: "var(--muted)" }}>{profile.sector && SECTOR_KEYS.includes(profile.sector as SectorKey) ? SECTORS[profile.sector as SectorKey].label : "Sektör seçilmedi"} · {[profile.district, profile.city].filter(Boolean).join(" / ")}</span>
           <span style={{ color: "var(--muted)", fontSize: ".9rem" }}>Puan: {profile.rating.count > 0 ? `${profile.rating.average.toFixed(1)} (${profile.rating.count} yorum)` : "Henüz yorum yok"}</span>
         </div>
       </section>
 
       <section style={card}>
         <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Temel bilgiler</h2>
-        <form onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); await put({ phone: f.get("phone"), address: f.get("address"), sector: f.get("sector"), amenities: String(f.get("amenities") ?? "").split(",") }); }} style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+        <form onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); await put({ phone: f.get("phone"), address: f.get("address"), sector: f.get("sector"), amenities: String(f.get("amenities") ?? "").split(","), ownerName: f.get("ownerName"), ...(province && district ? { city: province, district } : {}) }); }} style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+          <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Firma yetkilisi<input name="ownerName" defaultValue={profile.ownerName} required minLength={3} maxLength={120} placeholder="Ad soyad" style={input} /></label>
+          <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>İl
+            <select value={province} onChange={(e) => { setProvince(e.target.value); setDistrict(""); }} style={input}>
+              <option value="" disabled>{profile.city && !PROVINCES.includes(profile.city) ? `${profile.city} (listeden seçin)` : "İl seçin"}</option>
+              {PROVINCES.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
+          <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>İlçe
+            <select value={district} disabled={!province} onChange={(e) => setDistrict(e.target.value)} style={{ ...input, opacity: province ? 1 : 0.6 }}>
+              <option value="" disabled>{province ? "İlçe seçin" : "Önce il seçin"}</option>
+              {districtsOf(province).map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+          </label>
           <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Telefon<input name="phone" defaultValue={profile.phone} placeholder="0532 000 00 00" style={input} /></label>
           <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Hizmet sektörü
             <select name="sector" defaultValue={profile.sector ?? "dugun-salonu"} style={input}>{SECTOR_KEYS.map((k) => <option key={k} value={k}>{SECTORS[k].label}</option>)}</select>

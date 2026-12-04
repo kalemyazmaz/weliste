@@ -1324,6 +1324,17 @@ test("signup: owner name required; province and district must come from the Turk
   const ok = await signup(db, { ...base, email: "konum4@test.com", city: "İzmir", district: "Karşıyaka", ownerName: "  Ali   Veli " }, "ip-loc-4");
   const r = await db.transaction((tx) => tx.query<{ city: string; district: string; owner_name: string }>("SELECT city, district, owner_name FROM tenants WHERE id = $1", [ok.tenantId]));
   assert.deepEqual(r.rows[0], { city: "İzmir", district: "Karşıyaka", owner_name: "Ali Veli" });
+  // İşletme profilinden değiştirme: il ve ilçe birlikte ve listeden; yetkili adı en az 3 karakter.
+  const bp = await import("../src/lib/business-profile");
+  await expectAppError(bp.saveBusinessProfile(db, ok.tenantId, { city: "Bursa", district: "Karşıyaka" }), 422, "validation");
+  await expectAppError(bp.saveBusinessProfile(db, ok.tenantId, { ownerName: "A" }), 422, "validation");
+  await bp.saveBusinessProfile(db, ok.tenantId, { city: "Bursa", district: "Nilüfer", ownerName: "Veli Ali" }, "x");
+  const prof = await bp.getBusinessProfile(db, ok.tenantId);
+  assert.equal(prof!.city, "Bursa");
+  assert.equal(prof!.district, "Nilüfer");
+  assert.equal(prof!.ownerName, "Veli Ali");
+  await bp.saveBusinessProfile(db, ok.tenantId, { phone: "0224 000 00 00" }, "x");
+  assert.equal((await bp.getBusinessProfile(db, ok.tenantId))!.district, "Nilüfer", "başka alan kaydı konumu değiştirmez");
 });
 
 test("venue inquiries: only published venues accept requests; validation and status updates", async () => {
