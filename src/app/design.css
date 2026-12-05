@@ -3591,3 +3591,49 @@ body { --font-display: var(--font-sans); }
 .hm-chips a.is-on { background: var(--hm-teal); border-color: var(--hm-teal); color: #fff; }
 .hm-near-hero .sf-filter { background: var(--surface, #fff); }
 .hm-sec--tight { padding-top: 8px; }
+
+/* ---------- Ön yüz düzenleyici (yalnız yönetici, ?duzenle=1) ---------- */
+.hm--edit { display: flex; flex-direction: column; padding-bottom: 92px; }
+.hm--edit > footer { order: 99; }
+.hm--edit [data-ek] { cursor: text; border-radius: 4px; outline: 1.5px dashed transparent; outline-offset: 3px; transition: outline-color .15s, background-color .15s; }
+.hm--edit [data-ek]:hover { outline-color: #2BB3A3; }
+.hm--edit [data-ek][contenteditable] { outline: 2px solid #2BB3A3; background: rgba(43,179,163,.14); caret-color: currentColor; }
+.hm--edit [data-ek]:empty::before { content: "…"; opacity: .5; }
+.hm-edsec { position: relative; transition: opacity .2s; }
+.hm-edsec:hover { box-shadow: inset 0 0 0 2px rgba(43,179,163,.55); }
+.hm-edsec.is-hidden > :not(.hm-edbar) { opacity: .32; filter: grayscale(.6); }
+.hm-edsec.is-dragging { opacity: .5; }
+.hm-edsec.is-drop-before { box-shadow: inset 0 5px 0 #2BB3A3; }
+.hm-edsec.is-drop-after { box-shadow: inset 0 -5px 0 #2BB3A3; }
+.hm-edbar { position: absolute; z-index: 40; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: #14212B; color: #fff; font: 600 12px/1 var(--font-sans, system-ui); box-shadow: 0 6px 20px rgba(0,0,0,.25); opacity: .92; white-space: nowrap; }
+.hm-edsec:hover > .hm-edbar { opacity: 1; }
+.hm-edbar__grip { padding: 8px 12px; border-radius: 999px; cursor: grab; user-select: none; }
+.hm-edbar__grip:active { cursor: grabbing; }
+.hm-edbar button { min-width: 32px; padding: 8px 10px; border: 0; border-radius: 999px; background: rgba(255,255,255,.1); color: inherit; font: inherit; cursor: pointer; }
+.hm-edbar button:hover, .hm-edbar__grip:hover { background: rgba(255,255,255,.22); }
+.hm-edempty { margin: 0; padding: 56px 20px; text-align: center; color: var(--muted); }
+.hm-edimg { position: absolute; z-index: 30; top: 12px; right: 12px; padding: 8px 12px; border: 0; border-radius: 999px; background: rgba(20,33,43,.88); color: #fff; font: 600 12px/1 var(--font-sans, system-ui); cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.hm-edimg:hover { background: #1F7A72; }
+.hm-edimg--hero { top: auto; bottom: 16px; right: 16px; }
+.hm-editor { position: fixed; z-index: 1000; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(1100px, calc(100% - 20px)); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 12px 10px 18px; border-radius: 18px; background: #14212B; color: #fff; box-shadow: 0 14px 40px rgba(0,0,0,.35); font-family: var(--font-sans, system-ui); }
+.hm-editor__info { display: grid; gap: 2px; flex: 1 1 260px; min-width: 0; }
+.hm-editor__info b { font-size: .95rem; }
+.hm-editor__info small { color: rgba(255,255,255,.7); font-size: .78rem; }
+.hm-editor__msg { font-size: .82rem; color: #8FE3D6; }
+.hm-editor__msg.is-err { color: #FFB4A9; }
+.hm-editor__acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.hm-editor__acts > * { padding: 9px 14px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; background: transparent; color: #fff; font: 600 .84rem/1 var(--font-sans, system-ui); text-decoration: none; cursor: pointer; }
+.hm-editor__acts > *:hover:not(:disabled) { background: rgba(255,255,255,.1); }
+.hm-editor__acts > :disabled { opacity: .45; cursor: default; }
+.hm-editor__acts .is-primary { border-color: #2BB3A3; background: #1F7A72; }
+.hm-editor__acts .is-primary:hover:not(:disabled) { background: #17695A; }
+.hm-edmodal { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 16px; background: rgba(8,14,18,.55); }
+.hm-edmodal__box { width: min(440px, 100%); display: grid; gap: 12px; padding: 22px; border-radius: 18px; background: var(--surface, #fff); color: var(--text, #1C1C19); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.hm-edmodal__box h2 { margin: 0; font-size: 1.1rem; }
+.hm-edmodal__box p { margin: 0; color: var(--muted); font-size: .9rem; }
+.hm-edmodal__file { position: relative; display: grid; place-items: center; min-height: 110px; border: 2px dashed var(--line, #ccc); border-radius: 14px; cursor: pointer; font-weight: 600; }
+.hm-edmodal__file:hover { border-color: #1F7A72; }
+.hm-edmodal__file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.hm-edmodal__acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.hm-edmodal__acts button { padding: 9px 14px; border: 1px solid var(--line, #ccc); border-radius: 999px; background: transparent; color: inherit; font: 600 .86rem/1 var(--font-sans, system-ui); cursor: pointer; }
+@media (max-width: 640px) { .hm-edbar__grip { max-width: 130px; overflow: hidden; text-overflow: ellipsis; } .hm-editor { bottom: 8px; padding: 8px 10px; gap: 6px; } .hm-editor__info small { display: none; } .hm-editor__acts { gap: 4px; } .hm-editor__acts > * { padding: 7px 10px; font-size: .76rem; } }

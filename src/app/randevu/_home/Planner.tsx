@@ -4,7 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 
 // Etkileşimli planlayıcı: çift hâlâ aradığı kategorileri işaretler; seçimlere göre firma listelerine gider.
-export function Planner({ sectors }: { sectors: Array<{ key: string; label: string; count: number }> }) {
+// intro: başlık bloğu sunucudan gelir (ön yüz düzenleyicide düzenlenebilir).
+export function Planner({ sectors, intro }: { sectors: Array<{ key: string; label: string; count: number }>; intro: React.ReactNode }) {
   const [sel, setSel] = useState<string[]>([]);
   const [step, setStep] = useState<1 | 2>(1);
   const toggle = (k: string) => setSel((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
@@ -12,9 +13,7 @@ export function Planner({ sectors }: { sectors: Array<{ key: string; label: stri
   return (
     <div className="hm-plan">
       <div className="hm-plan__left">
-        <p className="hm-eyebrow">Planlayıcı</p>
-        <h2 className="hm-h2">Neye hâlâ <em>ihtiyacınız var?</em></h2>
-        <p className="hm-lead">Aradığınız kategorileri işaretleyin; her biri için yayındaki firmaları tek tıkla açın.</p>
+        {intro}
         <div className="hm-progress" aria-label="Seçim ilerlemesi">
           <span><b>Seçilen kategoriler</b><small>{sel.length}/{sectors.length}</small></span>
           <i style={{ width: `${pct}%` }} />

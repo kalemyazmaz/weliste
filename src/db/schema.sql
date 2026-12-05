@@ -1338,3 +1338,17 @@ ALTER TABLE contract_settings ADD COLUMN IF NOT EXISTS samples_seeded boolean NO
 -- Firma kaydı: yetkili adı ve ilçe (il, mevcut "city" alanında; ikisi de Türkiye listesinden seçilir).
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS owner_name text NOT NULL DEFAULT '' CHECK (char_length(owner_name) <= 120);
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS district text NOT NULL DEFAULT '' CHECK (char_length(district) <= 60);
+-- Ön yüz düzenleyicide yüklenen site görselleri (ana sayfa arka planı, kategori kapakları). Herkese açık sunulur; yalnız yönetici yükler.
+CREATE TABLE IF NOT EXISTS site_images (
+  id text PRIMARY KEY,
+  mime text NOT NULL CHECK (mime IN ('image/jpeg', 'image/png', 'image/webp')),
+  data bytea NOT NULL,
+  bytes integer NOT NULL CHECK (bytes > 0 AND bytes <= 3145728),
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'organiza_app') THEN
+    GRANT SELECT, INSERT ON site_images TO organiza_app;
+  END IF;
+END $$;

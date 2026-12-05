@@ -39,7 +39,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { label: "İletişim", icon: "chat", badge: c.tickets + c.reviews, links: [
       { href: "/admin/destek", label: "Destek talepleri", badge: c.tickets }, { href: "/admin/yorumlar", label: "Yorumlar", badge: c.reviews }, { href: "/admin/bildirimler", label: "Duyurular" },
     ] },
-    { label: "Site", icon: "layout", links: [{ href: "/admin/sayfalar", label: "Sayfalar" }, { href: "/admin/icerik", label: "Ön sayfa ve menüler" }, { href: "/admin/site", label: "Tema ve logo" }] },
+    { label: "Site", icon: "layout", links: [{ href: "/randevu?duzenle=1", label: "Ön yüz düzenleyici" }, { href: "/admin/sayfalar", label: "Sayfalar" }, { href: "/admin/icerik", label: "Ön sayfa ve menüler" }, { href: "/admin/site", label: "Tema ve logo" }] },
     { label: "Sistem", icon: "gear", links: [{ href: "/admin/ayarlar", label: "Genel ayarlar" }, { href: "/admin/kategoriler", label: "Kategoriler" }, { href: "/admin/moduller", label: "Modüller" }, { href: "/admin/kayitlar", label: "İşlem kayıtları" }] },
   ];
   return (

@@ -2638,6 +2638,42 @@ test("admin accounts: create/edit tenants and users with temporary passwords, me
   for (const a of ["tenant.create", "tenant.update", "user.create", "user.email", "user.password_reset", "user.membership"]) assert.ok(log.some((x) => x.action === a), a);
 });
 
+test("home layout: sections, texts and images are validated; uploaded site images are type-checked", async () => {
+  const hl = await import("../src/lib/home-layout");
+  const { saveSiteSetting, getSiteSettings } = await import("../src/lib/site");
+  const si = await import("../src/lib/site-images");
+  const actor = { id: "hl-admin", email: "hl@example.com" };
+  const bad: string[] = [];
+  const l = hl.sanitizeLayout({ sections: [{ id: "cta", hidden: false }, { id: "hero", hidden: true }], texts: { "cats.title": "  Ne  *arıyorsunuz?* " }, images: { "hero.bg": "/randevu/fotografci-kapak.jpg" } }, bad);
+  assert.deepEqual(bad, []);
+  assert.deepEqual(l.sections.map((s) => s.id), ["cta", "hero", "cats", "vendors", "planner", "stats"], "eksik bölümler sona eklenir");
+  assert.equal(l.sections[1].hidden, true);
+  assert.equal(l.texts["cats.title"], "Ne *arıyorsunuz?*");
+  for (const raw of [
+    { sections: [{ id: "x" }] }, { sections: [{ id: "hero" }, { id: "hero" }] },
+    { sections: [], texts: { "bilinmeyen.alan": "a" } }, { sections: [], texts: { "cta.a.title": "x".repeat(121) } },
+    { sections: [], images: { "hero.bg": "https://kotu.example/a.jpg" } }, { sections: [], images: { "hero.bg": "javascript:alert(1)" } },
+    { sections: [], images: { "cat.yok": "/randevu/a.jpg" } },
+  ]) { const b: string[] = []; hl.sanitizeLayout(raw, b); assert.ok(b.length > 0, JSON.stringify(raw)); }
+  assert.deepEqual(hl.richParts("Ne *arıyorsunuz?*"), [{ em: false, text: "Ne " }, { em: true, text: "arıyorsunuz?" }]);
+  await expectAppError(saveSiteSetting(db, "homeLayout", { sections: [], texts: { "x.y": "a" } }, actor), 422, "validation");
+  await saveSiteSetting(db, "homeLayout", l, actor);
+  assert.equal((await getSiteSettings(db)).homeLayout.sections[0].id, "cta");
+
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c00000000049454e44ae426082", "hex");
+  const up = await si.saveSiteImage(db, actor, { image: `data:image/png;base64,${png.toString("base64")}` });
+  assert.match(up.url, /^\/api\/site-image\/[0-9a-f-]{36}$/);
+  assert.ok(hl.IMAGE_SRC.test(up.url));
+  const got = await si.getSiteImage(db, up.id);
+  assert.equal(got?.mime, "image/png");
+  assert.ok(got?.data.equals(png));
+  // Türü taklit eden içerik ve bozuk veri reddedilir.
+  await expectAppError(si.saveSiteImage(db, actor, { image: `data:image/jpeg;base64,${png.toString("base64")}` }), 422, "validation");
+  await expectAppError(si.saveSiteImage(db, actor, { image: "data:image/svg+xml;base64,PHN2Zy8+" }), 422, "validation");
+  assert.equal(await si.getSiteImage(db, "../../etc"), null);
+  await saveSiteSetting(db, "homeLayout", hl.DEFAULT_LAYOUT, actor);
+});
+
 async function main() {
   await setup();
   let failed = 0;

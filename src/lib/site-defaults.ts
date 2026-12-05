@@ -1,3 +1,5 @@
+import { DEFAULT_LAYOUT, sanitizeLayout, type HomeLayout } from "./home-layout";
+
 // Site içeriği ve ayarlarının tipleri, varsayılanları ve doğrulama kuralları (veritabanı bağımlılığı yok).
 
 export const DISPLAY_FONTS = ["Fraunces", "Georgia", "Playfair Display", "Cormorant Garamond"] as const;
@@ -25,10 +27,11 @@ export interface BrandSettings { siteName: string; desktopLogo: string; mobileLo
 // Genel sistem ayarları.
 export interface GeneralSettings { contactEmail: string; contactPhone: string; signupsOpen: boolean; requireApproval: boolean; maintenanceNote: string }
 
-export const SETTING_KEYS = ["home", "header", "footer", "theme", "brand", "general"] as const;
+export const SETTING_KEYS = ["home", "header", "footer", "theme", "brand", "general", "homeLayout"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
-export const DEFAULTS: { home: HomeContent; header: HeaderContent; footer: FooterContent; theme: ThemeSettings; brand: BrandSettings; general: GeneralSettings } = {
+export const DEFAULTS: { home: HomeContent; header: HeaderContent; footer: FooterContent; theme: ThemeSettings; brand: BrandSettings; general: GeneralSettings; homeLayout: HomeLayout } = {
+  homeLayout: DEFAULT_LAYOUT,
   brand: { siteName: "Weliste", desktopLogo: "", mobileLogo: "", logoHeight: 32, showName: true },
   general: { contactEmail: "", contactPhone: "", signupsOpen: true, requireApproval: true, maintenanceNote: "" },
   home: {
@@ -90,6 +93,7 @@ function bool(v: unknown): boolean | null { return typeof v === "boolean" ? v : 
 // Ham değeri doğrular ve temizler. Hatalı alanlar `bad` listesine eklenir.
 export function sanitizeSetting(key: SettingKey, raw: unknown, bad: Fields): unknown {
   const o = (raw ?? {}) as Record<string, unknown>;
+  if (key === "homeLayout") return sanitizeLayout(raw, bad);
   if (key === "home") {
     const t = (name: string, max: number, min = 0) => { const v = str(o[name], max, min); if (v === null) { bad.push(name); return ""; } return v; };
     const showFeatured = bool(o.showFeatured); if (showFeatured === null) bad.push("showFeatured");
