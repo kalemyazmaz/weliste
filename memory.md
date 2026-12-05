@@ -399,3 +399,9 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - Kayıt formunda "Firma yetkilisi" (ad soyad, zorunlu), İl ve İlçe seçimi (yazarak değil, listeden). İl `tenants.city`, ilçe `tenants.district`, yetkili `tenants.owner_name`.
 - Liste: `src/lib/tr-locations.ts` (81 il, 973 ilçe; TurkiyeAPI verisi, 2026-12-04 alındı, sayılar doğrulandı). Sunucu ili ve ilçenin o ile ait olduğunu doğrular.
 - İşletme profilinde (Temel bilgiler) firma yetkilisi, il ve ilçe listeden değiştirilir; il ve ilçe birlikte gönderilir. Yönetici panelinde İşletmeler tablosunda yetkili adı ve ilçe / il görünür, aramaya dahildir.
+
+## Ana sayfa yeniden tasarımı (2026-12-05)
+- `/randevu` kullanıcının verdiği referans düzene göre: koyu giriş + arama (kategori, il, bütçe), en yüksek puanlılar kartı, kategori vitrini (bento, üzerine gelince firma adları), firma kartları (kategori sekmeleri), planlayıcı, sayılar + yorumlar, "Evleniyorum / Düğün firmasıyım" çağrısı. Kod: `src/app/randevu/page.tsx`, `_home/`, veri `src/lib/home-data.ts`, stiller `design.css` `.hm-*`.
+- Kural: sayılar ve yorumlar yalnızca gerçek veriden (yayındaki onaylı firmalar, gösterimdeki 4+ yıldızlı yorumlar); veri yoksa bölüm gizlenir. Referanstaki uydurma sayılar kullanılmadı.
+- Sektör sayfası `?il=` ve `?butce=` filtresini destekler (fiyatı girilmemiş firmalar bütçe filtresinde gizlenmez). Bütçeler `src/lib/budgets.ts`.
+- Fotoğrafçı kategori kapağı: `public/randevu/fotografci-kapak.jpg` (işletme sahibinin verdiği görsel).

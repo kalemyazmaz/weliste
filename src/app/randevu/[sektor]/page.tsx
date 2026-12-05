@@ -8,6 +8,8 @@ import { publicSectors } from "@/lib/admin-platform";
 import { FirmCard } from "@/components/firm-card";
 import { SECTOR_PHOTO } from "@/lib/sector-photos";
 import { LIGHT_PAGE } from "@/components/light-page";
+import { PROVINCES } from "@/lib/tr-locations";
+import { BUDGETS, budgetMax } from "@/lib/budgets";
 
 export const dynamic = "force-dynamic";
 
@@ -19,14 +21,20 @@ const TEAL = "var(--accent)";
 const tl = (n: number) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(n);
 
 // Sektör listesi: her firma bir kart; kapak, logo, konum, hizmetler ve iki işlem (Hizmetler, Firmayı İncele).
-export default async function SectorPage({ params }: { params: Promise<{ sektor: string }> }) {
+export default async function SectorPage({ params, searchParams }: { params: Promise<{ sektor: string }>; searchParams: Promise<{ il?: string; butce?: string }> }) {
   const { sektor } = await params;
+  const sp = await searchParams;
   if (!isSectorKey(sektor)) notFound();
   const db = getDb();
   // Yönetici kategoriyi pasif yaptıysa sayfa açılmaz; ad ve açıklama yönetim ayarından gelir.
   const sector = (await publicSectors(db)).find((x) => x.key === sektor);
   if (!sector) notFound();
-  const cards = await listSectorCards(db, sektor);
+  // Ana sayfa aramasından gelen il ve bütçe filtresi. Fiyatı girilmemiş firmalar bütçe filtresinde gizlenmez.
+  const il = sp.il && PROVINCES.includes(sp.il) ? sp.il : "";
+  const max = budgetMax(sp.butce);
+  const all = await listSectorCards(db, sektor, 200);
+  const fold = (x: string) => x.trim().toLocaleLowerCase("tr-TR");
+  const cards = all.filter((c) => (!il || fold(c.city) === fold(il)) && (max === null || c.minPriceTl === null || c.minPriceTl <= max));
   const photo = SECTOR_PHOTO[sektor];
   return (
     <>
@@ -45,9 +53,16 @@ export default async function SectorPage({ params }: { params: Promise<{ sektor:
           </div>
         </section>
 
-        <section className="container" style={{ paddingTop: 48, paddingBottom: 96 }}>
+        <section className="container" style={{ paddingTop: 32, paddingBottom: 96, display: "grid", gap: 24 }}>
+          <form method="get" className="sf-filter" aria-label="Filtre">
+            <label>İl<select name="il" defaultValue={il}><option value="">Tüm Türkiye</option>{PROVINCES.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
+            <label>Bütçe<select name="butce" defaultValue={max === null ? "" : sp.butce}>{BUDGETS.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}</select></label>
+            <button type="submit">Filtrele</button>
+            {(il || max !== null) && <Link href={`/randevu/${sektor}`}>Filtreyi temizle</Link>}
+            <span>{cards.length} firma{il || max !== null ? ` · ${all.length} firmadan` : ""}</span>
+          </form>
           {cards.length === 0 ? (
-            <p style={{ margin: 0, color: MUTED, fontSize: "1.05rem" }}>Bu sektörde henüz yayında firma yok.</p>
+            <p style={{ margin: 0, color: MUTED, fontSize: "1.05rem" }}>{all.length === 0 ? "Bu sektörde henüz yayında firma yok." : "Bu filtreye uyan firma yok. İli ya da bütçeyi değiştirmeyi deneyin."}</p>
           ) : (
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))" }}>
               {cards.map((c) => <FirmCard key={c.tenantId} c={c} />)}
