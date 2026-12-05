@@ -2703,11 +2703,24 @@ test("profile layout: one template for all business pages; only known sections a
   const bad: string[] = [];
   const l = hl.sanitizeProfileLayout({ sections: [{ id: "gallery", hidden: false }, { id: "about", hidden: true }], texts: { "pf.services": "Paketlerimiz", "pf.directions": "" } }, bad);
   assert.deepEqual(bad, []);
-  assert.deepEqual(l.sections.map((s) => s.id), ["gallery", "about", "amenities", "services", "team", "hours", "location"]);
+  assert.deepEqual(l.sections.map((s) => s.id), ["gallery", "about", "team", "services", "reviews", "amenities", "hours", "location"]);
   assert.deepEqual(l.texts, { "pf.services": "Paketlerimiz" }, "boş metin varsayılana döner");
   for (const raw of [{ sections: [{ id: "hero" }] }, { sections: [], texts: { "hero.title": "x" } }, { sections: [], images: { "hero.bg": "/randevu/a.jpg" } }]) {
     const b: string[] = []; hl.sanitizeProfileLayout(raw, b); assert.ok(b.length > 0, JSON.stringify(raw));
   }
+});
+
+test("instagram: handle, @handle and profile URL are accepted and stored as the bare handle; others rejected", async () => {
+  const bp = await import("../src/lib/business-profile");
+  for (const [raw, want] of [["atelierfineart.ist", "atelierfineart.ist"], ["@Atelier_1", "Atelier_1"], ["https://www.instagram.com/atelier.ist/", "atelier.ist"], ["instagram.com/atelier?igsh=x", "atelier"], ["", ""]] as const) assert.equal(bp.parseInstagram(raw), want, raw);
+  for (const raw of ["kötü ad", "https://kotu.example/a", "a".repeat(31), 5]) assert.equal(bp.parseInstagram(raw), null, String(raw));
+  const own = await signup(db, { email: "ig-owner@test.com", password: "Guclu-Parola-1", tenantName: "Instagram Stüdyo", city: "Ankara", district: "Çankaya", ownerName: "Ayşe Yılmaz", sector: "fotografci" });
+  const tenant = { id: own.tenantId };
+  await expectAppError(bp.saveBusinessProfile(db, tenant.id, { instagram: "javascript:alert(1)" }), 422, "validation");
+  await bp.saveBusinessProfile(db, tenant.id, { instagram: "https://instagram.com/ig.studyo" });
+  assert.equal((await bp.getBusinessProfile(db, tenant.id))?.instagram, "ig.studyo");
+  await bp.saveBusinessProfile(db, tenant.id, { phone: "0532 000 00 00" });
+  assert.equal((await bp.getBusinessProfile(db, tenant.id))?.instagram, "ig.studyo", "gönderilmezse korunur");
 });
 
 async function main() {

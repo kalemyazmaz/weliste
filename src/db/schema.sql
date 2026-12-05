@@ -265,6 +265,8 @@ ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS show_prices boolean NOT NUL
 -- Logo ve kapak kırpma ayarı (yakınlaştırma ve odak noktası). Boşsa varsayılan.
 ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS logo_fit jsonb;
 ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS cover_fit jsonb;
+-- Firmanın Instagram kullanıcı adı (yalnız ad; @ ve adres olmadan).
+ALTER TABLE tenant_profiles ADD COLUMN IF NOT EXISTS instagram text NOT NULL DEFAULT '' CHECK (instagram ~ '^[A-Za-z0-9._]{0,30}$');
 CREATE TABLE IF NOT EXISTS profile_photos (
   id text PRIMARY KEY,
   tenant_id text NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,

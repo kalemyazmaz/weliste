@@ -14,9 +14,25 @@ const SLOTS = [
 const TL = (n: number) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(n);
 const LONG = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric", weekday: "long", timeZone: "UTC" });
 
-export function InquiryForm({ tenantId, firmName, city, services, venue }: { tenantId: string; firmName: string; city: string; services: Service[]; venue: boolean }) {
+export function InquiryForm({ tenantId, firmName, city, services, venue, headless }: { tenantId: string; firmName: string; city: string; services: Service[]; venue: boolean; headless?: boolean }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(false);
+  const [picked, setPicked] = useState("");
+  // Yan karttan açılır (headless): seçili hizmet sihirbazda hazır gelir.
+  useEffect(() => {
+    const onPick = (e: Event) => setPicked(String((e as CustomEvent).detail ?? ""));
+    const onOpen = () => { setDone(false); setOpen(true); };
+    window.addEventListener("pf:pick", onPick);
+    window.addEventListener("pf:open", onOpen);
+    return () => { window.removeEventListener("pf:pick", onPick); window.removeEventListener("pf:open", onOpen); };
+  }, []);
+  const initial = services.some((s) => s.id === picked) ? picked : services[0]?.id ?? "";
+  if (headless) return (
+    <>
+      {done && <p className="pp-book__done" role="status"><strong>Talebiniz alındı.</strong> {firmName} müsaitlik ve teklif için sizinle iletişime geçecek.</p>}
+      {open && <Wizard key={initial} initialService={initial} tenantId={tenantId} firmName={firmName} city={city} services={services} venue={venue} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setDone(true); }} />}
+    </>
+  );
   return (
     <section className="wz-teaser">
       {done ? (
@@ -28,18 +44,18 @@ export function InquiryForm({ tenantId, firmName, city, services, venue }: { ten
           <button type="button" className="wz-btn wz-btn--primary" onClick={() => setOpen(true)}>Teklif al</button>
         </>
       )}
-      {open && <Wizard tenantId={tenantId} firmName={firmName} city={city} services={services} venue={venue} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setDone(true); }} />}
+      {open && <Wizard initialService={initial} tenantId={tenantId} firmName={firmName} city={city} services={services} venue={venue} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setDone(true); }} />}
     </section>
   );
 }
 
-function Wizard({ tenantId, firmName, city, services, venue, onClose, onDone }: { tenantId: string; firmName: string; city: string; services: Service[]; venue: boolean; onClose: () => void; onDone: () => void }) {
+function Wizard({ initialService, tenantId, firmName, city, services, venue, onClose, onDone }: { initialService: string; tenantId: string; firmName: string; city: string; services: Service[]; venue: boolean; onClose: () => void; onDone: () => void }) {
   const [step, setStep] = useState(1);
   const [date, setDate] = useState("");
   const [unsure, setUnsure] = useState(false);
   const [slot, setSlot] = useState<(typeof SLOTS)[number]["key"]>("tam");
   const [place, setPlace] = useState("");
-  const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
+  const [serviceId, setServiceId] = useState(initialService);
   const [guests, setGuests] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");

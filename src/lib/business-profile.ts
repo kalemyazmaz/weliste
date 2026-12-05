@@ -17,6 +17,16 @@ export function checkImage(v: unknown, field: string): string | null {
   return v;
 }
 
+// Instagram kullanıcı adı: "@ad", "ad" ya da profil adresi kabul edilir; yalnız ad saklanır. Geçersizse null.
+export function parseInstagram(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  let s = v.trim();
+  const m = /^(?:https?:\/\/)?(?:www\.)?instagram\.com\/([^/?#\s]+)\/?(?:[?#].*)?$/i.exec(s);
+  if (m) s = m[1];
+  s = s.replace(/^@/, "");
+  return /^[A-Za-z0-9._]{0,30}$/.test(s) ? s : null;
+}
+
 // Olanak etiketleri: en fazla 20 kısa metin. Geçersizse (strict) null döner.
 export function parseAmenities(v: unknown, strict = false): string[] | null {
   if (v === undefined || v === null) return strict ? null : [];
@@ -35,13 +45,14 @@ export interface BusinessProfile {
   showServices: boolean; showPrices: boolean;
   logoFit: ImageFit | null; coverFit: ImageFit | null;
   amenities: string[];
+  instagram: string;
 }
 
 export async function getBusinessProfile(db: Db, tenantId: string): Promise<BusinessProfile | null> {
   const tenant = await getTenant(db, tenantId);
   if (!tenant) return null;
   return withTenant(db, tenantId, async (tx) => {
-    const p = await tx.query<Record<string, unknown>>("SELECT logo, cover, phone, address, show_services, show_prices, logo_fit, cover_fit, amenities FROM tenant_profiles");
+    const p = await tx.query<Record<string, unknown>>("SELECT logo, cover, phone, address, show_services, show_prices, logo_fit, cover_fit, amenities, instagram FROM tenant_profiles");
     const g = await tx.query<Record<string, unknown>>("SELECT id, data FROM profile_photos ORDER BY created_at");
     const rv = await tx.query<Record<string, unknown>>("SELECT id, customer_name, rating, body, status, created_at FROM reviews ORDER BY created_at DESC LIMIT 100");
     const avg = await tx.query<{ a: string | null; n: number }>("SELECT avg(rating)::text AS a, count(*)::int AS n FROM reviews WHERE status = 'shown'");
@@ -62,6 +73,7 @@ export async function getBusinessProfile(db: Db, tenantId: string): Promise<Busi
       logoFit: parseFit(row.logo_fit),
       coverFit: parseFit(row.cover_fit),
       amenities: parseAmenities(row.amenities) ?? [],
+      instagram: String(row.instagram ?? ""),
       gallery: g.rows.map((x) => ({ id: String(x.id), data: String(x.data) })),
       rating: { average: avg.rows[0].a ? Number(avg.rows[0].a) : 0, count: Number(avg.rows[0].n) },
       reviews: rv.rows.map((x) => ({ id: String(x.id), customerName: String(x.customer_name), rating: Number(x.rating), body: String(x.body), status: String(x.status), createdAt: new Date(x.created_at as string).toISOString() })),
@@ -98,20 +110,22 @@ export async function saveBusinessProfile(db: Db, tenantId: string, raw: unknown
   const ownerName = "ownerName" in b ? (typeof b.ownerName === "string" ? b.ownerName.trim().replace(/\s+/g, " ") : "") : null;
   if (ownerName !== null && (ownerName.length < 3 || ownerName.length > 120)) bad.push("ownerName");
   const cover = "cover" in b ? checkImage(b.cover, "cover") : undefined;
+  const instagram = "instagram" in b ? parseInstagram(b.instagram) : undefined;
+  if (instagram === null) bad.push("instagram");
   if (bad.length) throw new AppError(422, "validation", bad);
   const tenant = await getTenant(db, tenantId);
   if (!tenant) throw new AppError(404, "not_found");
   await withTenant(db, tenantId, async (tx) => {
     await tx.query(
-      `INSERT INTO tenant_profiles (tenant_id, phone, address, logo, cover, show_services, show_prices, logo_fit, cover_fit, updated_at) VALUES ($1, COALESCE($2, ''), COALESCE($3, ''), $4, $5, COALESCE($8::boolean, true), COALESCE($9::boolean, true), $10::jsonb, $11::jsonb, now())
+      `INSERT INTO tenant_profiles (tenant_id, phone, address, logo, cover, show_services, show_prices, logo_fit, cover_fit, instagram, updated_at) VALUES ($1, COALESCE($2, ''), COALESCE($3, ''), $4, $5, COALESCE($8::boolean, true), COALESCE($9::boolean, true), $10::jsonb, $11::jsonb, COALESCE($15, ''), now())
        ON CONFLICT (tenant_id) DO UPDATE SET
          phone = COALESCE($2, tenant_profiles.phone), address = COALESCE($3, tenant_profiles.address),
          logo = CASE WHEN $6 THEN $4 ELSE tenant_profiles.logo END, cover = CASE WHEN $7 THEN $5 ELSE tenant_profiles.cover END,
          logo_fit = CASE WHEN $12 THEN $10::jsonb ELSE tenant_profiles.logo_fit END, cover_fit = CASE WHEN $13 THEN $11::jsonb ELSE tenant_profiles.cover_fit END,
          show_services = COALESCE($8::boolean, tenant_profiles.show_services), show_prices = COALESCE($9::boolean, tenant_profiles.show_prices),
-         amenities = COALESCE($14::jsonb, tenant_profiles.amenities), updated_at = now()`,
+         amenities = COALESCE($14::jsonb, tenant_profiles.amenities), instagram = COALESCE($15, tenant_profiles.instagram), updated_at = now()`,
       [tenantId, phone, address, logo ?? null, cover ?? null, logo !== undefined, cover !== undefined, showServices ?? null, showPrices ?? null,
-        logoFit ?? null, coverFit ?? null, logoFit !== undefined || logo !== undefined, coverFit !== undefined || cover !== undefined, amenities ? JSON.stringify(amenities) : null],
+        logoFit ?? null, coverFit ?? null, logoFit !== undefined || logo !== undefined, coverFit !== undefined || cover !== undefined, amenities ? JSON.stringify(amenities) : null, instagram ?? null],
     );
     if (sector) await tx.query("UPDATE tenants SET sector = $2 WHERE id = $1", [tenantId, sector]);
     if (loc) await tx.query("UPDATE tenants SET city = $2, district = $3 WHERE id = $1", [tenantId, loc.city, loc.district]);
@@ -157,7 +171,7 @@ export async function setReviewStatus(db: Db, tenantId: string, id: string, stat
 
 // Herkese açık işletme sayfası verisi. Yalnızca yayındaki işletme ve sektörü olan kayıt döner.
 export interface PublicBusinessPage {
-  tenantId: string; name: string; city: string; sector: string; description: string; phone: string; address: string;
+  tenantId: string; name: string; city: string; district: string; sector: string; description: string; phone: string; address: string; instagram: string;
   logo: string | null; cover: string | null; gallery: string[];
   logoFit: ImageFit | null; coverFit: ImageFit | null;
   amenities: string[];
@@ -175,7 +189,7 @@ export async function getPublicBusinessPage(db: Db, tenantId: string): Promise<P
   if (!tenant || !tenant.sector || tenant.approvalStatus !== "approved") return null;
   const sectorKey: string = tenant.sector;
   return withTenant(db, tenantId, async (tx) => {
-    const p = await tx.query<Record<string, unknown>>("SELECT published, description, phone, address, logo, cover, opens_min, closes_min, day_hours, show_services, show_prices, logo_fit, cover_fit, amenities FROM tenant_profiles");
+    const p = await tx.query<Record<string, unknown>>("SELECT published, description, phone, address, logo, cover, opens_min, closes_min, day_hours, show_services, show_prices, logo_fit, cover_fit, amenities, instagram FROM tenant_profiles");
     const row = p.rows[0];
     if (!row || !row.published) return null;
     const g = await tx.query<{ data: string }>("SELECT data FROM profile_photos ORDER BY created_at");
@@ -195,10 +209,12 @@ export async function getPublicBusinessPage(db: Db, tenantId: string): Promise<P
       tenantId,
       name: tenant.name,
       city: tenant.city,
+      district: String((await tx.query<{ district: string | null }>("SELECT district FROM tenants WHERE id = $1", [tenantId])).rows[0]?.district ?? ""),
       sector: sectorKey,
       description: String(row.description ?? ""),
       phone: String(row.phone ?? ""),
       address: String(row.address ?? ""),
+      instagram: String(row.instagram ?? ""),
       logo: row.logo ? String(row.logo) : null,
       cover: row.cover ? String(row.cover) : null,
       gallery: g.rows.map((x) => x.data),

@@ -83,15 +83,17 @@ export const sanitizeLayout = (raw: unknown, bad: string[]) => sanitizeWith({ se
 
 // ---------- İşletme profil sayfası şablonu (tüm firma sayfaları için ortak) ----------
 // Firma adı, açıklama, hizmetler, fotoğraflar firmanın kendi verisidir; burada yalnız başlıklar, sabit yazılar ve bölüm düzeni vardır.
-export const PROFILE_SECTIONS = ["about", "amenities", "services", "team", "hours", "gallery", "location"] as const;
+export const PROFILE_SECTIONS = ["about", "team", "services", "gallery", "reviews", "amenities", "hours", "location"] as const;
 export type ProfileSectionId = (typeof PROFILE_SECTIONS)[number];
 export const PROFILE_LABEL: Record<ProfileSectionId, string> = {
-  about: "İşletme hakkında", amenities: "Olanaklar", services: "Hizmetler", team: "Ekip", hours: "Çalışma saatleri", gallery: "Fotoğraflar", location: "Konum",
+  about: "İşletme hakkında", amenities: "Olanaklar", services: "Hizmetler", team: "Ekip", hours: "Çalışma saatleri", gallery: "Fotoğraflar", reviews: "Yorumlar", location: "Konum",
 };
 export const PROFILE_TEXTS: Record<string, string> = {
   "pf.about": "İşletme hakkında", "pf.amenities": "Olanaklar", "pf.services": "Hizmetler ve paketler", "pf.team": "Ekip", "pf.hours": "Çalışma saatleri",
-  "pf.gallery": "Fotoğraflar", "pf.location": "Konum ve ulaşım", "pf.directions": "Yol tarifi al", "pf.noAddress": "Adres henüz eklenmedi",
-  "pf.booking": "Online randevu", "pf.reviews": "Müşteri değerlendirmeleri", "pf.noReviews": "Henüz değerlendirme yok. İlk yorumu siz yazın.",
+  "pf.gallery": "Fotoğraflar", "pf.location": "Konum ve ulaşım", "pf.directions": "Haritada aç", "pf.noAddress": "Adres henüz eklenmedi",
+  "pf.booking": "Randevu al", "pf.bookingSub": "Hizmetlerden + ile seçin, ardından uygun saati seçin.", "pf.inquiry": "Teklif al", "pf.inquirySub": "Hizmet seçin; tarih ve iletişim bilgilerinizi bırakın, firma size dönsün.",
+  "pf.whatsapp": "WhatsApp'tan hızlı sor", "pf.instagram": "Instagram", "pf.instagramBtn": "Profili Instagram'da aç",
+  "pf.reviews": "Müşteri değerlendirmeleri", "pf.noReviews": "Henüz değerlendirme yok. İlk yorumu siz yazın.",
 };
 export type ProfileLayout = PageLayout<ProfileSectionId>;
 export const DEFAULT_PROFILE_LAYOUT: ProfileLayout = { sections: PROFILE_SECTIONS.map((id) => ({ id, hidden: false })), texts: {}, images: {} };

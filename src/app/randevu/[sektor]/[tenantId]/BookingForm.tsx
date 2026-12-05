@@ -6,6 +6,7 @@ interface Props {
   tenantId: string;
   services: Array<{ id: string; name: string; priceTl: number; durationMin: number }>;
   staff: Array<{ id: string; name: string; role: string }>;
+  compact?: boolean; // yan kart içinde: çerçeve ve başlık yok
 }
 
 interface Slot { time: string; available: boolean }
@@ -30,8 +31,14 @@ function prettyDate(date: string): string {
   return new Date(`${date}T12:00:00+03:00`).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Istanbul" });
 }
 
-export function BookingForm({ tenantId, services, staff }: Props) {
+export function BookingForm({ tenantId, services, staff, compact }: Props) {
   const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
+  // Sayfadaki "+" ile seçilen hizmet forma yansır.
+  useEffect(() => {
+    const on = (e: Event) => { const id = String((e as CustomEvent).detail ?? ""); if (services.some((s) => s.id === id)) setServiceId(id); };
+    window.addEventListener("pf:pick", on);
+    return () => window.removeEventListener("pf:pick", on);
+  }, [services]);
   const [staffId, setStaffId] = useState("");
   const [date, setDate] = useState(todayIstanbul());
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -119,8 +126,8 @@ export function BookingForm({ tenantId, services, staff }: Props) {
   const available = slots.filter((s) => s.available);
 
   return (
-    <form className="card" onSubmit={submit} style={{ display: "grid", gap: 16 }}>
-      <h2 style={{ margin: 0 }}>Randevu al</h2>
+    <form className={compact ? undefined : "card"} onSubmit={submit} style={{ display: "grid", gap: 16 }}>
+      {!compact && <h2 style={{ margin: 0 }}>Randevu al</h2>}
 
       {services.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>Bu işletmenin henüz tanımlı hizmeti yok.</p>
@@ -128,7 +135,7 @@ export function BookingForm({ tenantId, services, staff }: Props) {
         <>
           <div className="field">
             <label htmlFor="svc">Hizmet</label>
-            <select id="svc" className="select" value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+            <select id="svc" className="select" value={serviceId} onChange={(e) => { setServiceId(e.target.value); if (compact) window.dispatchEvent(new CustomEvent("pf:pick", { detail: e.target.value })); }}>
               {services.map((s) => (
                 <option key={s.id} value={s.id}>{s.name} · {s.durationMin} dk{s.priceTl > 0 ? ` · ${s.priceTl} TL` : ""}</option>
               ))}

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-// Profil şablonu düzenlenirken açık firmanın kendi içeriği (yalnız yönetici): açıklama, telefon, adres, kapak, logo.
+// Profil şablonu düzenlenirken açık firmanın kendi içeriği (yalnız yönetici): açıklama, telefon, adres, Instagram, kapak, logo.
 // Şablondan bağımsızdır; "Kaydet" yalnız bu firmayı değiştirir ve işlem kaydına yazılır.
 
 const MAX_CHARS = 600000; // sunucudaki veri URL sınırı
@@ -29,10 +29,10 @@ type Img = { cur: string | null; next?: string | null };
 
 export function FirmContentEditor({ tenantId, name, initial }: {
   tenantId: string; name: string;
-  initial: { description: string; phone: string; address: string; cover: string | null; logo: string | null };
+  initial: { description: string; phone: string; address: string; instagram: string; cover: string | null; logo: string | null };
 }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ description: initial.description, phone: initial.phone, address: initial.address });
+  const [f, setF] = useState({ description: initial.description, phone: initial.phone, address: initial.address, instagram: initial.instagram });
   const [cover, setCover] = useState<Img>({ cur: initial.cover });
   const [logo, setLogo] = useState<Img>({ cur: initial.logo });
   const [busy, setBusy] = useState(false);
@@ -49,6 +49,7 @@ export function FirmContentEditor({ tenantId, name, initial }: {
     if (f.description !== initial.description) body.description = f.description;
     if (f.phone !== initial.phone) body.phone = f.phone;
     if (f.address !== initial.address) body.address = f.address;
+    if (f.instagram !== initial.instagram) body.instagram = f.instagram;
     if (cover.next !== undefined) body.cover = cover.next;
     if (logo.next !== undefined) body.logo = logo.next;
     if (Object.keys(body).length === 1) { setOpen(false); return; }
@@ -93,6 +94,7 @@ export function FirmContentEditor({ tenantId, name, initial }: {
               <label className="fce-field">Telefon<input maxLength={30} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>
               <label className="fce-field">Adres<input maxLength={300} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></label>
             </div>
+            <label className="fce-field">Instagram hesabı<input maxLength={120} placeholder="@kullaniciadi veya profil adresi" value={f.instagram} onChange={(e) => setF({ ...f, instagram: e.target.value })} /></label>
             {err && <p role="alert" className="hm-editor__msg is-err">{err}</p>}
             <div className="hm-edmodal__acts">
               <button type="button" onClick={() => setOpen(false)} disabled={busy}>Vazgeç</button>

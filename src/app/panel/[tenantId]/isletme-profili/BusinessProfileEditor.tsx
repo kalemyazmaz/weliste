@@ -11,7 +11,7 @@ import { PROVINCES, districtsOf } from "@/lib/tr-locations";
 
 interface Profile {
   name: string; sector: string | null; logo: string | null; cover: string | null; phone: string; address: string; city: string;
-  district: string; ownerName: string;
+  district: string; ownerName: string; instagram: string;
   gallery: Array<{ id: string; data: string }>;
   rating: { average: number; count: number };
   reviews: Array<{ id: string; customerName: string; rating: number; body: string; status: string; createdAt: string }>;
@@ -98,7 +98,7 @@ export function BusinessProfileEditor({ tenantId, profile, serviceCount }: { ten
 
       <section style={card}>
         <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Temel bilgiler</h2>
-        <form onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); await put({ phone: f.get("phone"), address: f.get("address"), sector: f.get("sector"), amenities: String(f.get("amenities") ?? "").split(","), ownerName: f.get("ownerName"), ...(province && district ? { city: province, district } : {}) }); }} style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+        <form onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); await put({ phone: f.get("phone"), instagram: String(f.get("instagram") ?? ""), address: f.get("address"), sector: f.get("sector"), amenities: String(f.get("amenities") ?? "").split(","), ownerName: f.get("ownerName"), ...(province && district ? { city: province, district } : {}) }); }} style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
           <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Firma yetkilisi<input name="ownerName" defaultValue={profile.ownerName} required minLength={3} maxLength={120} placeholder="Ad soyad" style={input} /></label>
           <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>İl
             <select value={province} onChange={(e) => { setProvince(e.target.value); setDistrict(""); }} style={input}>
@@ -113,6 +113,7 @@ export function BusinessProfileEditor({ tenantId, profile, serviceCount }: { ten
             </select>
           </label>
           <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Telefon<input name="phone" defaultValue={profile.phone} placeholder="0532 000 00 00" style={input} /></label>
+          <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Instagram hesabı<input name="instagram" defaultValue={profile.instagram ? `@${profile.instagram}` : ""} placeholder="@kullaniciadi veya profil adresi" maxLength={120} style={input} /></label>
           <label style={{ display: "grid", gap: 6, fontSize: ".82rem", color: "var(--muted)", fontWeight: 700 }}>Hizmet sektörü
             <select name="sector" defaultValue={profile.sector ?? "dugun-salonu"} style={input}>{SECTOR_KEYS.map((k) => <option key={k} value={k}>{SECTORS[k].label}</option>)}</select>
           </label>
