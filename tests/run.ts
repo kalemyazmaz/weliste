@@ -2632,10 +2632,34 @@ test("admin accounts: create/edit tenants and users with temporary passwords, me
   await expectAppError(ac.adminUpdateUser(db, actor, s.userId, { kind: "addMembership", tenantId: t1.tenantId, role: "staff" }), 409, "last_owner");
   await ac.adminUpdateUser(db, actor, s.userId, { kind: "removeMembership", tenantId: t2.tenantId }); // t2'de başka sahip var
 
+  // Firmaya özel içerik: yalnız gönderilen alanlar değişir; geçersiz görsel reddedilir; listeleme açıklaması güncellenir.
+  const { getBusinessProfile } = await import("../src/lib/business-profile");
+  const content = async () => {
+    const bp = (await getBusinessProfile(db, t1.tenantId))!;
+    const d = await withTenant(db, t1.tenantId, (tx) => tx.query<{ description: string }>("SELECT description FROM tenant_profiles"));
+    return { description: d.rows[0]?.description, phone: bp.phone, address: bp.address, cover: bp.cover };
+  };
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  await expectAppError(ac.adminUpdateTenantContent(db, actor, t1.tenantId, { cover: "https://kotu.example/a.jpg" }), 422, "validation");
+  await expectAppError(ac.adminUpdateTenantContent(db, actor, t1.tenantId, { description: "x".repeat(2001) }), 422, "validation");
+  await expectAppError(ac.adminUpdateTenantContent(db, actor, "yok-boyle-firma", { phone: "1" }), 404, "not_found");
+  await ac.adminUpdateTenantContent(db, actor, t1.tenantId, { description: "Bahçeli salon.", phone: "0224 000 00 00", cover: png });
+  let pg = await content();
+  assert.equal(pg.description, "Bahçeli salon.");
+  assert.equal(pg.phone, "0224 000 00 00");
+  assert.equal(pg.cover, png);
+  await ac.adminUpdateTenantContent(db, actor, t1.tenantId, { address: "Çarşı Cad. 1", cover: null });
+  pg = await content();
+  assert.equal(pg.description, "Bahçeli salon.", "gönderilmeyen alan korunur");
+  assert.equal(pg.address, "Çarşı Cad. 1");
+  assert.equal(pg.cover, null);
+  const lst = await db.transaction((tx) => tx.query<{ description: string }>("SELECT description FROM booking_listings WHERE tenant_id = $1", [t1.tenantId]));
+  if (lst.rows.length) assert.equal(lst.rows[0].description, "Bahçeli salon.");
+
   const listed = (await listAdminUsers(db)).find((x) => x.id === us.userId)!;
   assert.deepEqual(listed.memberships.map((m) => [m.tenantId, m.role]), [[t2.tenantId, "owner"]]);
   const log = await listAdminAudit(db, {});
-  for (const a of ["tenant.create", "tenant.update", "user.create", "user.email", "user.password_reset", "user.membership"]) assert.ok(log.some((x) => x.action === a), a);
+  for (const a of ["tenant.create", "tenant.update", "tenant.content", "user.create", "user.email", "user.password_reset", "user.membership"]) assert.ok(log.some((x) => x.action === a), a);
 });
 
 test("home layout: sections, texts and images are validated; uploaded site images are type-checked", async () => {

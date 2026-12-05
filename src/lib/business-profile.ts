@@ -11,7 +11,7 @@ import { parseFit, type ImageFit } from "./image-fit";
 const IMG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_IMG = 600000;
 
-function checkImage(v: unknown, field: string): string | null {
+export function checkImage(v: unknown, field: string): string | null {
   if (v === null || v === "" || v === undefined) return null;
   if (typeof v !== "string" || v.length > MAX_IMG || !IMG.test(v)) throw new AppError(422, "validation", [field]);
   return v;

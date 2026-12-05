@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { Db } from "./db";
+import { Db, withTenant } from "./db";
+import { checkImage, saveBusinessProfile } from "./business-profile";
 import { AppError } from "./errors";
 import { adminAudit, diff, withAdmin, type Actor } from "./admin-audit";
 import { hashPassword, validateEmail } from "./auth";
@@ -165,4 +166,46 @@ export async function adminUpdateUser(db: Db, actor: Actor, id: string, raw: unk
     }
     throw new AppError(422, "validation", ["kind"]);
   });
+}
+
+// Firmaya özel içerik (ön yüzde firma sayfasından): açıklama, telefon, adres, kapak ve logo.
+// Yalnız gönderilen alanlar değişir; kapak/logo için null kaldırır. Firmanın kendi kaydetme kuralları aynen uygulanır.
+export async function adminUpdateTenantContent(db: Db, actor: Actor, id: string, raw: unknown): Promise<void> {
+  const b = (raw ?? {}) as Record<string, unknown>;
+  const bad: string[] = [];
+  const text = (k: string, max: number): string | undefined => {
+    if (!(k in b)) return undefined;
+    if (typeof b[k] !== "string" || (b[k] as string).trim().length > max) { bad.push(k); return undefined; }
+    return (b[k] as string).trim();
+  };
+  const description = text("description", 2000);
+  const phone = text("phone", 30);
+  const address = text("address", 300);
+  for (const k of ["cover", "logo"] as const) if (k in b) { try { checkImage(b[k], k); } catch { bad.push(k); } }
+  if (bad.length) throw new AppError(422, "validation", bad);
+  const before = await withAdmin(db, async (tx) => {
+    const t = await tx.query<{ name: string }>("SELECT name FROM tenants WHERE id = $1", [id]);
+    if (!t.rows.length) throw new AppError(404, "not_found");
+    const p = await tx.query<Record<string, unknown>>("SELECT description, phone, address, cover IS NOT NULL AS has_cover, logo IS NOT NULL AS has_logo FROM tenant_profiles WHERE tenant_id = $1", [id]);
+    return { name: t.rows[0].name, row: p.rows[0] ?? {} };
+  });
+  if (description !== undefined) {
+    await withTenant(db, id, (tx) => tx.query(
+      `INSERT INTO tenant_profiles (tenant_id, description, updated_at) VALUES ($1, $2, now())
+       ON CONFLICT (tenant_id) DO UPDATE SET description = EXCLUDED.description, updated_at = now()`, [id, description]));
+  }
+  const rest: Record<string, unknown> = {};
+  if (phone !== undefined) rest.phone = phone;
+  if (address !== undefined) rest.address = address;
+  if ("cover" in b) { rest.cover = b.cover ?? null; rest.coverFit = null; }
+  if ("logo" in b) { rest.logo = b.logo ?? null; rest.logoFit = null; }
+  // saveBusinessProfile listeleme kaydını (açıklama dahil) da günceller; yalnız açıklama değiştiyse boş gövdeyle çağrılır.
+  await saveBusinessProfile(db, id, rest, actor.id);
+  const r = before.row;
+  const img = (k: "cover" | "logo", had: unknown) => (k in b ? (b[k] ? "yeni görsel" : "kaldırıldı") : had ? "var" : "yok");
+  const d = diff(
+    { description: r.description ?? "", phone: r.phone ?? "", address: r.address ?? "", cover: r.has_cover ? "var" : "yok", logo: r.has_logo ? "var" : "yok" },
+    { description: description ?? r.description ?? "", phone: phone ?? r.phone ?? "", address: address ?? r.address ?? "", cover: img("cover", r.has_cover), logo: img("logo", r.has_logo) },
+  );
+  if (d) await withAdmin(db, (tx) => adminAudit(tx, actor, "tenant.content", "tenant", id, before.name, d.before, d.after));
 }

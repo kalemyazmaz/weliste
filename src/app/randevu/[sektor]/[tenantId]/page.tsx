@@ -15,6 +15,7 @@ import { getSiteSettings } from "@/lib/site";
 import { DEFAULT_PROFILE_LAYOUT, PROFILE_LABEL, PROFILE_TEXTS, richParts, type ProfileSectionId } from "@/lib/home-layout";
 import { HomeEditor } from "../../_home/HomeEditor";
 import { canEditFront } from "../../_home/can-edit";
+import { FirmContentEditor } from "../../_home/FirmContentEditor";
 
 export const dynamic = "force-dynamic";
 
@@ -172,6 +173,7 @@ export default async function BusinessPage({ params, searchParams }: { params: P
                 <span style={{ color: "var(--muted)", fontSize: ".92rem" }}>
                   <span style={{ color: "var(--warn)" }}>{stars(page.rating.average)}</span> {page.rating.count > 0 ? `${page.rating.average.toFixed(1)} · ${page.rating.count} değerlendirme` : "Henüz değerlendirme yok"}
                 </span>
+                {edit && <FirmContentEditor tenantId={page.tenantId} name={page.name} initial={{ description: page.description, phone: page.phone ?? "", address: page.address ?? "", cover: page.cover, logo: page.logo }} />}
               </header>
 
               {PL.sections.map(({ id, hidden }, i) => {

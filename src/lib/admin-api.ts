@@ -5,7 +5,7 @@ import { deleteReview, moderateReview, saveSectorSetting, setTenantApproval, upd
 import { createPayment, deleteCampaign, deletePayment, saveCampaign, setCommissionRate, setPaymentStatus } from "./admin-billing";
 import { deleteAnnouncement, deletePage, saveAnnouncement, savePage } from "./admin-content";
 import { adminTicketAction, getAdminTicket } from "./support";
-import { adminCreateTenant, adminCreateUser, adminUpdateTenant } from "./admin-accounts";
+import { adminCreateTenant, adminCreateUser, adminUpdateTenant, adminUpdateTenantContent } from "./admin-accounts";
 
 // Yönetim uç noktalarının kaynak tablosu: /api/admin/<kaynak> ve /api/admin/<kaynak>/<id>.
 type Handler = {
@@ -23,6 +23,7 @@ export const ADMIN_RESOURCES: Record<string, Handler> = {
       if (kind === "approval") return setTenantApproval(db, a, id, b);
       if (kind === "subscription") return updateSubscription(db, a, id, b);
       if (kind === "details") return adminUpdateTenant(db, a, id, b);
+      if (kind === "content") return adminUpdateTenantContent(db, a, id, b);
       throw new AppError(422, "validation", ["kind"]);
     },
   },
