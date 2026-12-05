@@ -1,4 +1,4 @@
-import { DEFAULT_LAYOUT, sanitizeLayout, type HomeLayout } from "./home-layout";
+import { DEFAULT_LAYOUT, DEFAULT_PROFILE_LAYOUT, sanitizeLayout, sanitizeProfileLayout, type HomeLayout, type ProfileLayout } from "./home-layout";
 
 // Site içeriği ve ayarlarının tipleri, varsayılanları ve doğrulama kuralları (veritabanı bağımlılığı yok).
 
@@ -27,11 +27,12 @@ export interface BrandSettings { siteName: string; desktopLogo: string; mobileLo
 // Genel sistem ayarları.
 export interface GeneralSettings { contactEmail: string; contactPhone: string; signupsOpen: boolean; requireApproval: boolean; maintenanceNote: string }
 
-export const SETTING_KEYS = ["home", "header", "footer", "theme", "brand", "general", "homeLayout"] as const;
+export const SETTING_KEYS = ["home", "header", "footer", "theme", "brand", "general", "homeLayout", "profileLayout"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 
-export const DEFAULTS: { home: HomeContent; header: HeaderContent; footer: FooterContent; theme: ThemeSettings; brand: BrandSettings; general: GeneralSettings; homeLayout: HomeLayout } = {
+export const DEFAULTS: { home: HomeContent; header: HeaderContent; footer: FooterContent; theme: ThemeSettings; brand: BrandSettings; general: GeneralSettings; homeLayout: HomeLayout; profileLayout: ProfileLayout } = {
   homeLayout: DEFAULT_LAYOUT,
+  profileLayout: DEFAULT_PROFILE_LAYOUT,
   brand: { siteName: "Weliste", desktopLogo: "", mobileLogo: "", logoHeight: 32, showName: true },
   general: { contactEmail: "", contactPhone: "", signupsOpen: true, requireApproval: true, maintenanceNote: "" },
   home: {
@@ -94,6 +95,7 @@ function bool(v: unknown): boolean | null { return typeof v === "boolean" ? v : 
 export function sanitizeSetting(key: SettingKey, raw: unknown, bad: Fields): unknown {
   const o = (raw ?? {}) as Record<string, unknown>;
   if (key === "homeLayout") return sanitizeLayout(raw, bad);
+  if (key === "profileLayout") return sanitizeProfileLayout(raw, bad);
   if (key === "home") {
     const t = (name: string, max: number, min = 0) => { const v = str(o[name], max, min); if (v === null) { bad.push(name); return ""; } return v; };
     const showFeatured = bool(o.showFeatured); if (showFeatured === null) bad.push("showFeatured");

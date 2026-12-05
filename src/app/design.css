@@ -1580,7 +1580,7 @@ a.cd-contact:hover { border-color: var(--input-line); text-decoration: none; }
 /* Stitch: firma detay bölümleri (fd-) */
 .fd-sec { display: grid; gap: 14px; }
 .fd-sec__head { display: flex; align-items: baseline; gap: 12px; }
-.fd-sec__head span { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.fd-sec__head > span { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
 .fd-sec__head h2 { margin: 0; font-size: 1.3rem; letter-spacing: -0.01em; }
 .fd-sec__head small { margin-left: auto; color: var(--muted); font-size: .85rem; }
 .fd-open { color: var(--teal-ink) !important; font-weight: 700; }
@@ -3595,10 +3595,10 @@ body { --font-display: var(--font-sans); }
 /* ---------- Ön yüz düzenleyici (yalnız yönetici, ?duzenle=1) ---------- */
 .hm--edit { display: flex; flex-direction: column; padding-bottom: 92px; }
 .hm--edit > footer { order: 99; }
-.hm--edit [data-ek] { cursor: text; border-radius: 4px; outline: 1.5px dashed transparent; outline-offset: 3px; transition: outline-color .15s, background-color .15s; }
-.hm--edit [data-ek]:hover { outline-color: #2BB3A3; }
-.hm--edit [data-ek][contenteditable] { outline: 2px solid #2BB3A3; background: rgba(43,179,163,.14); caret-color: currentColor; }
-.hm--edit [data-ek]:empty::before { content: "…"; opacity: .5; }
+.hm-editing [data-ek] { cursor: text; border-radius: 4px; outline: 1.5px dashed transparent; outline-offset: 3px; transition: outline-color .15s, background-color .15s; }
+.hm-editing [data-ek]:hover { outline-color: #2BB3A3; }
+.hm-editing [data-ek][contenteditable] { outline: 2px solid #2BB3A3; background: rgba(43,179,163,.14); caret-color: currentColor; }
+.hm-editing [data-ek]:empty::before { content: "…"; opacity: .5; }
 .hm-edsec { position: relative; transition: opacity .2s; }
 .hm-edsec:hover { box-shadow: inset 0 0 0 2px rgba(43,179,163,.55); }
 .hm-edsec.is-hidden > :not(.hm-edbar) { opacity: .32; filter: grayscale(.6); }
@@ -3637,3 +3637,9 @@ body { --font-display: var(--font-sans); }
 .hm-edmodal__acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .hm-edmodal__acts button { padding: 9px 14px; border: 1px solid var(--line, #ccc); border-radius: 999px; background: transparent; color: inherit; font: 600 .86rem/1 var(--font-sans, system-ui); cursor: pointer; }
 @media (max-width: 640px) { .hm-edbar__grip { max-width: 130px; overflow: hidden; text-overflow: ellipsis; } .hm-editor { bottom: 8px; padding: 8px 10px; gap: 6px; } .hm-editor__info small { display: none; } .hm-editor__acts { gap: 4px; } .hm-editor__acts > * { padding: 7px 10px; font-size: .76rem; } }
+/* İşletme profil şablonu düzenleme: bölüm araç çubuğu başlığı örtmesin. */
+.pe-edsec { padding: 48px 10px 10px; margin: -10px; border-radius: 14px; }
+.pe-edsec > .hm-edbar { top: 6px; }
+.pe-edsec .hm-edempty { padding: 18px 12px; border: 1px dashed var(--line); border-radius: 12px; }
+/* Düzenlerken bölüm numaraları canlı sırayı yansıtmaz; kaydedince yeniden verilir. */
+.pe-edsec .fd-sec__head > span { visibility: hidden; width: 0; margin-right: -12px; }

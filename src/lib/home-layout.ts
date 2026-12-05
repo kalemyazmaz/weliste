@@ -9,11 +9,13 @@ export const SECTION_LABEL: Record<HomeSectionId, string> = {
   hero: "Giriş ve arama", cats: "Kategoriler", vendors: "Öne çıkan firmalar", planner: "Planlayıcı", stats: "Sayılar ve yorumlar", cta: "İki yönlü çağrı",
 };
 
-export interface HomeLayout {
-  sections: Array<{ id: HomeSectionId; hidden: boolean }>;
+// Ön yüz düzeni (ana sayfa ve işletme profil şablonu aynı biçimi kullanır).
+export interface PageLayout<S extends string = string> {
+  sections: Array<{ id: S; hidden: boolean }>;
   texts: Record<string, string>;
   images: Record<string, string>;
 }
+export type HomeLayout = PageLayout<HomeSectionId>;
 
 export const DEFAULT_LAYOUT: HomeLayout = { sections: HOME_SECTIONS.map((id) => ({ id, hidden: false })), texts: {}, images: {} };
 
@@ -47,33 +49,54 @@ export function isImageKey(k: string): boolean {
 // Görsel yalnızca sitenin kendi dosyası ya da yüklenen site görseli olabilir (dış adres yok).
 export const IMAGE_SRC = /^\/(randevu\/[A-Za-z0-9._/-]{1,120}\.(jpg|jpeg|png|webp)|api\/site-image\/[0-9a-f-]{36})$/;
 
-export function sanitizeLayout(raw: unknown, bad: string[]): HomeLayout {
+interface Spec { sections: readonly string[]; isText: (k: string) => boolean; max: (k: string) => number; isImage: (k: string) => boolean }
+
+function sanitizeWith(spec: Spec, raw: unknown, bad: string[]): PageLayout {
   const o = (raw ?? {}) as Record<string, unknown>;
-  const sections: HomeLayout["sections"] = [];
+  const sections: PageLayout["sections"] = [];
   if (!Array.isArray(o.sections)) bad.push("sections");
   else for (const s of o.sections) {
     const x = (s ?? {}) as Record<string, unknown>;
-    if (!(HOME_SECTIONS as readonly unknown[]).includes(x.id) || sections.some((y) => y.id === x.id)) { bad.push("sections"); break; }
-    sections.push({ id: x.id as HomeSectionId, hidden: x.hidden === true });
+    if (typeof x.id !== "string" || !spec.sections.includes(x.id) || sections.some((y) => y.id === x.id)) { bad.push("sections"); break; }
+    sections.push({ id: x.id, hidden: x.hidden === true });
   }
-  for (const id of HOME_SECTIONS) if (!sections.some((s) => s.id === id)) sections.push({ id, hidden: false });
+  for (const id of spec.sections) if (!sections.some((s) => s.id === id)) sections.push({ id, hidden: false });
   const texts: Record<string, string> = {};
   const t = (o.texts ?? {}) as Record<string, unknown>;
   if (typeof t !== "object" || Array.isArray(t)) bad.push("texts");
   else for (const [k, v] of Object.entries(t)) {
     const s = typeof v === "string" ? v.trim().replace(/\s+/g, " ") : null;
-    if (!isTextKey(k) || s === null || s.length > textMax(k)) { bad.push("texts"); break; }
+    if (!spec.isText(k) || s === null || s.length > spec.max(k)) { bad.push("texts"); break; }
     if (s) texts[k] = s;
   }
   const images: Record<string, string> = {};
   const im = (o.images ?? {}) as Record<string, unknown>;
   if (typeof im !== "object" || Array.isArray(im)) bad.push("images");
   else for (const [k, v] of Object.entries(im)) {
-    if (!isImageKey(k) || typeof v !== "string" || !IMAGE_SRC.test(v)) { bad.push("images"); break; }
+    if (!spec.isImage(k) || typeof v !== "string" || !IMAGE_SRC.test(v)) { bad.push("images"); break; }
     images[k] = v;
   }
   return { sections, texts, images };
 }
+
+export const sanitizeLayout = (raw: unknown, bad: string[]) => sanitizeWith({ sections: HOME_SECTIONS, isText: isTextKey, max: textMax, isImage: isImageKey }, raw, bad) as HomeLayout;
+
+// ---------- İşletme profil sayfası şablonu (tüm firma sayfaları için ortak) ----------
+// Firma adı, açıklama, hizmetler, fotoğraflar firmanın kendi verisidir; burada yalnız başlıklar, sabit yazılar ve bölüm düzeni vardır.
+export const PROFILE_SECTIONS = ["about", "amenities", "services", "team", "hours", "gallery", "location"] as const;
+export type ProfileSectionId = (typeof PROFILE_SECTIONS)[number];
+export const PROFILE_LABEL: Record<ProfileSectionId, string> = {
+  about: "İşletme hakkında", amenities: "Olanaklar", services: "Hizmetler", team: "Ekip", hours: "Çalışma saatleri", gallery: "Fotoğraflar", location: "Konum",
+};
+export const PROFILE_TEXTS: Record<string, string> = {
+  "pf.about": "İşletme hakkında", "pf.amenities": "Olanaklar", "pf.services": "Hizmetler ve paketler", "pf.team": "Ekip", "pf.hours": "Çalışma saatleri",
+  "pf.gallery": "Fotoğraflar", "pf.location": "Konum ve ulaşım", "pf.directions": "Yol tarifi al", "pf.noAddress": "Adres henüz eklenmedi",
+  "pf.booking": "Online randevu", "pf.reviews": "Müşteri değerlendirmeleri", "pf.noReviews": "Henüz değerlendirme yok. İlk yorumu siz yazın.",
+};
+export type ProfileLayout = PageLayout<ProfileSectionId>;
+export const DEFAULT_PROFILE_LAYOUT: ProfileLayout = { sections: PROFILE_SECTIONS.map((id) => ({ id, hidden: false })), texts: {}, images: {} };
+export const sanitizeProfileLayout = (raw: unknown, bad: string[]) =>
+  sanitizeWith({ sections: PROFILE_SECTIONS, isText: (k) => k in PROFILE_TEXTS, max: () => 120, isImage: () => false }, raw, bad) as ProfileLayout;
 
 // *kelime* → vurgulu parçalar (sunucu ve istemci aynı kuralı kullanır).
 export function richParts(raw: string): Array<{ em: boolean; text: string }> {

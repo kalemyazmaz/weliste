@@ -103,6 +103,7 @@ export function TenantsTable({ tenants, packages, initialStatus }: { tenants: Ad
                           <Link className="adm-btn" href={`/admin/kayitlar?type=tenant&id=${t.id}`}>İşlem geçmişi</Link>
                           <Link className="adm-btn" href={`/admin/kullanicilar?firma=${t.id}`}>Kullanıcıları</Link>
                           {t.sector && t.approvalStatus === "approved" && <a className="adm-btn" href={`/randevu/${t.sector}/${t.id}`} target="_blank" rel="noreferrer">Sayfasını aç ↗</a>}
+                          {t.sector && t.approvalStatus === "approved" && <a className="adm-btn" href={`/randevu/${t.sector}/${t.id}?duzenle=1`}>Profil şablonunu bu sayfada düzenle</a>}
                         </div>
                       </div>
                     </td>

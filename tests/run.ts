@@ -2674,6 +2674,18 @@ test("home layout: sections, texts and images are validated; uploaded site image
   await saveSiteSetting(db, "homeLayout", hl.DEFAULT_LAYOUT, actor);
 });
 
+test("profile layout: one template for all business pages; only known sections and fixed texts, no images", async () => {
+  const hl = await import("../src/lib/home-layout");
+  const bad: string[] = [];
+  const l = hl.sanitizeProfileLayout({ sections: [{ id: "gallery", hidden: false }, { id: "about", hidden: true }], texts: { "pf.services": "Paketlerimiz", "pf.directions": "" } }, bad);
+  assert.deepEqual(bad, []);
+  assert.deepEqual(l.sections.map((s) => s.id), ["gallery", "about", "amenities", "services", "team", "hours", "location"]);
+  assert.deepEqual(l.texts, { "pf.services": "Paketlerimiz" }, "boş metin varsayılana döner");
+  for (const raw of [{ sections: [{ id: "hero" }] }, { sections: [], texts: { "hero.title": "x" } }, { sections: [], images: { "hero.bg": "/randevu/a.jpg" } }]) {
+    const b: string[] = []; hl.sanitizeProfileLayout(raw, b); assert.ok(b.length > 0, JSON.stringify(raw));
+  }
+});
+
 async function main() {
   await setup();
   let failed = 0;

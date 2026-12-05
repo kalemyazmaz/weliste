@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Fragment } from "react";
-import { cookies } from "next/headers";
 import { RandevuHeader } from "@/components/randevu-shell";
 import { getDb } from "@/lib/db";
 import { SECTOR_PHOTO } from "@/lib/sector-photos";
@@ -9,13 +8,12 @@ import { SiteFooter } from "@/components/site-footer";
 import { getSiteSettings } from "@/lib/site";
 import { publicSectors } from "@/lib/admin-platform";
 import { getHomeData } from "@/lib/home-data";
-import { currentUser } from "@/lib/auth";
-import { SESSION_COOKIE } from "@/lib/http";
-import { SECTION_LABEL, TEXT_DEFAULTS, richParts, textMax, type HomeSectionId } from "@/lib/home-layout";
+import { DEFAULT_LAYOUT, SECTION_LABEL, TEXT_DEFAULTS, richParts, textMax, type HomeSectionId } from "@/lib/home-layout";
 import { HeroSearch } from "./_home/HeroSearch";
 import { VendorTabs } from "./_home/VendorTabs";
 import { Planner } from "./_home/Planner";
 import { HomeEditor } from "./_home/HomeEditor";
+import { canEditFront } from "./_home/can-edit";
 
 export const dynamic = "force-dynamic";
 
@@ -28,18 +26,11 @@ const I = {
 };
 const HERO_BG = "/randevu/hero-hall-jpg.jpg";
 
-// Ön yüz düzenleme modu: yalnız yönetici ve ?duzenle=1 ile. Ziyaretçiler için ek sorgu ya da betik yok.
-async function canEdit(flag: string | undefined): Promise<boolean> {
-  if (flag !== "1") return false;
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  return Boolean(token && (await currentUser(getDb(), token))?.isAdmin);
-}
-
 // Ana sayfa: arama, kategori vitrini, öne çıkan firmalar, planlayıcı, gerçek sayılar ve yorumlar, iki yönlü çağrı.
 // Bölüm sırası, metinler ve görseller yönetici ön yüz düzenleyicisinden (site ayarı "homeLayout") gelir.
 export default async function RandevuIndex({ searchParams }: { searchParams: Promise<{ duzenle?: string }> }) {
   const db = getDb();
-  const edit = await canEdit((await searchParams).duzenle);
+  const edit = await canEditFront((await searchParams).duzenle);
   const [site, sectors] = await Promise.all([getSiteSettings(db), publicSectors(db)]);
   const data = await getHomeData(db, sectors.map((s) => s.key));
   const H = site.home;
@@ -217,7 +208,7 @@ export default async function RandevuIndex({ searchParams }: { searchParams: Pro
         })}
         <SiteFooter />
       </main>
-      {edit && <HomeEditor initial={L} />}
+      {edit && <HomeEditor initial={L} settingKey="homeLayout" defaults={DEFAULT_LAYOUT} scope="Ana sayfa" />}
     </>
   );
 }

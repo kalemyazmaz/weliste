@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DEFAULT_LAYOUT, richParts, type HomeLayout } from "@/lib/home-layout";
+import { richParts, type PageLayout } from "@/lib/home-layout";
 
 // Ön yüz düzenleyici (yalnız yönetici, ?duzenle=1). Sayfanın kendisi üzerinde çalışır, ayrı bir önizleme yoktur:
 //  - işaretli metne tıklayınca yerinde düzenlenir (Enter: bitir, Esc: vazgeç, boş bırakılırsa varsayılan döner)
@@ -24,16 +24,17 @@ async function shrink(file: File): Promise<string> {
   return c.toDataURL("image/jpeg", 0.84);
 }
 
-export function HomeEditor({ initial }: { initial: HomeLayout }) {
-  const [layout, setLayout] = useState<HomeLayout>(initial);
+// settingKey: hangi site ayarına kaydedileceği (ana sayfa ya da işletme profil şablonu); defaults: "Varsayılana döndür" değeri.
+export function HomeEditor({ initial, settingKey, defaults, scope }: { initial: PageLayout; settingKey: "homeLayout" | "profileLayout"; defaults: PageLayout; scope: string }) {
+  const [layout, setLayout] = useState<PageLayout>(initial);
   const [dirty, setDirty] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pick, setPick] = useState<{ key: string; def: string } | null>(null);
-  const L = useRef(layout);
+  const L = useRef<PageLayout>(layout);
   L.current = layout;
 
-  const update = useCallback((fn: (l: HomeLayout) => HomeLayout) => { setLayout((l) => fn(l)); setDirty((d) => d + 1); setMsg(null); }, []);
+  const update = useCallback((fn: (l: PageLayout) => PageLayout) => { setLayout((l) => fn(l)); setDirty((d) => d + 1); setMsg(null); }, []);
 
   // Bölüm sırası ve gizliliği: DOM'u taşımadan order ve sınıfla yansıtılır.
   useEffect(() => {
@@ -199,18 +200,18 @@ export function HomeEditor({ initial }: { initial: HomeLayout }) {
     } finally { setBusy(false); }
   }
 
-  async function save(next: HomeLayout = layout) {
+  async function save(next: PageLayout = layout) {
     setBusy(true); setMsg(null);
-    const res = await fetch("/api/admin/settings/homeLayout", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+    const res = await fetch(`/api/admin/settings/${settingKey}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
     setBusy(false);
     if (!res.ok) { setMsg({ ok: false, text: "Kaydedilemedi. Metin uzunluklarını kontrol edin." }); return false; }
-    setDirty(0); setMsg({ ok: true, text: "Yayınlandı. Ziyaretçiler yeni hâli görüyor." });
+    setDirty(0); setMsg({ ok: true, text: settingKey === "profileLayout" ? "Yayınlandı. Tüm firma sayfalarına uygulandı." : "Yayınlandı. Ziyaretçiler yeni hâli görüyor." });
     return true;
   }
 
   async function resetAll() {
-    if (!confirm("Tüm metin, görsel ve bölüm değişiklikleri silinip varsayılan ana sayfaya dönülsün mü?")) return;
-    if (await save(DEFAULT_LAYOUT)) { setDirty(0); location.reload(); }
+    if (!confirm(`Tüm metin, görsel ve bölüm değişiklikleri silinip varsayılan ${scope} düzenine dönülsün mü?`)) return;
+    if (await save(defaults)) { setDirty(0); location.reload(); }
   }
 
   const hiddenCount = layout.sections.filter((s) => s.hidden).length;
@@ -218,13 +219,13 @@ export function HomeEditor({ initial }: { initial: HomeLayout }) {
     <>
       <div className="hm-editor" role="region" aria-label="Ön yüz düzenleyici">
         <div className="hm-editor__info">
-          <b>Ön yüz düzenleme</b>
+          <b>Ön yüz düzenleme · {scope}</b>
           <small>Metne tıklayıp yazın · bölümleri ⠿ tutamacından sürükleyin · <i>*kelime*</i> vurgulu yazılır{hiddenCount ? ` · ${hiddenCount} bölüm gizli` : ""}</small>
         </div>
         {msg && <span role={msg.ok ? "status" : "alert"} className={`hm-editor__msg${msg.ok ? "" : " is-err"}`}>{msg.text}</span>}
         <div className="hm-editor__acts">
           <button type="button" onClick={() => void resetAll()} disabled={busy}>Varsayılana döndür</button>
-          <button type="button" onClick={() => { if (!dirty || confirm("Kaydedilmemiş değişiklikler silinsin mi?")) { setDirty(0); location.href = "/randevu?duzenle=1"; } }} disabled={busy || !dirty}>Vazgeç</button>
+          <button type="button" onClick={() => { if (!dirty || confirm("Kaydedilmemiş değişiklikler silinsin mi?")) { setDirty(0); location.reload(); } }} disabled={busy || !dirty}>Vazgeç</button>
           <a href="/admin/icerik">Yönetime dön</a>
           <button type="button" className="is-primary" onClick={() => void save()} disabled={busy || !dirty}>{busy ? "Kaydediliyor…" : dirty ? "Kaydet ve yayınla" : "Kaydedildi"}</button>
         </div>
