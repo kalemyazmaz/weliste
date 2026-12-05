@@ -10,6 +10,7 @@ import { SECTOR_PHOTO } from "@/lib/sector-photos";
 import { LIGHT_PAGE } from "@/components/light-page";
 import { PROVINCES } from "@/lib/tr-locations";
 import { BUDGETS, budgetMax } from "@/lib/budgets";
+import { NearbyButton } from "../_home/NearbyButton";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,7 @@ export default async function SectorPage({ params, searchParams }: { params: Pro
             <label>Bütçe<select name="butce" defaultValue={max === null ? "" : sp.butce}>{BUDGETS.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}</select></label>
             <button type="submit">Filtrele</button>
             {(il || max !== null) && <Link href={`/randevu/${sektor}`}>Filtreyi temizle</Link>}
+            <NearbyButton sector={sektor} />
             <span>{cards.length} firma{il || max !== null ? ` · ${all.length} firmadan` : ""}</span>
           </form>
           {cards.length === 0 ? (

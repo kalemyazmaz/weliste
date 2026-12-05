@@ -1,6 +1,7 @@
 import { Db, withTenant } from "./db";
 import { toSectorCards, type SectorCard } from "./booking-public";
 import type { SectorKey } from "./sectors";
+import { PROVINCE_COORDS, distanceKm, matchProvince } from "./tr-coords";
 
 // Ana sayfa verisi. Yalnızca gerçek kayıtlar kullanılır: yayındaki ve onaylı firmalar, gösterimdeki müşteri yorumları.
 // Veri yoksa ilgili bölüm sayfada gösterilmez (uydurma sayı ya da yorum yok).
@@ -16,11 +17,12 @@ export interface HomeData {
   reviews: Array<{ firm: string; sector: SectorKey; city: string; customerName: string; rating: number; body: string }>;
 }
 
-export async function getHomeData(db: Db): Promise<HomeData> {
+// sectors: yalnızca aktif kategoriler (yönetimde kapatılan ya da eski sektörlerin firmaları gösterilmez).
+export async function getHomeData(db: Db, sectors: string[]): Promise<HomeData> {
   const r = await db.transaction((tx) => tx.query<Record<string, unknown>>(
     `SELECT b.tenant_id, b.name, b.city, b.sector, b.description, b.featured
      FROM booking_listings b JOIN tenants t ON t.id = b.tenant_id
-     WHERE b.published AND t.approval_status = 'approved' ORDER BY b.featured DESC, b.updated_at DESC LIMIT 500`));
+     WHERE b.published AND t.approval_status = 'approved' AND b.sector = ANY($1) ORDER BY b.featured DESC, b.updated_at DESC LIMIT 500`, [sectors]));
   const all = r.rows.map((x) => ({ tenantId: String(x.tenant_id), name: String(x.name), city: String(x.city), sector: x.sector as SectorKey, description: String(x.description) }));
   const bySector: HomeData["bySector"] = {};
   for (const l of all) {
@@ -48,4 +50,25 @@ export async function getHomeData(db: Db): Promise<HomeData> {
     if (reviews.length >= 3) break;
   }
   return { total: all.length, cityCount, bySector, cards, topRated, avgRating, reviewCount, reviews };
+}
+
+// Yakındaki firmalar: seçilen ilin merkezine uzaklığa göre (aynı il önce). İli tanınmayan firmalar listelenmez.
+export interface NearbyCard extends SectorCard { province: string; km: number }
+export async function listNearby(db: Db, province: string, sectors: string[], sector?: string | null, limit = 48): Promise<NearbyCard[]> {
+  const origin = PROVINCE_COORDS[province];
+  if (!origin) return [];
+  const r = await db.transaction((tx) => tx.query<Record<string, unknown>>(
+    `SELECT b.tenant_id, b.name, b.city, b.sector, b.description
+     FROM booking_listings b JOIN tenants t ON t.id = b.tenant_id
+     WHERE b.published AND t.approval_status = 'approved' AND b.sector = ANY($2) AND ($1::text IS NULL OR b.sector = $1) LIMIT 1000`, [sector || null, sectors]));
+  const ranked = r.rows
+    .map((x) => {
+      const p = matchProvince(String(x.city));
+      return p ? { tenantId: String(x.tenant_id), name: String(x.name), city: String(x.city), sector: x.sector as SectorKey, description: String(x.description), province: p, km: p === province ? 0 : Math.round(distanceKm(origin, PROVINCE_COORDS[p])) } : null;
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+    .sort((a, b) => a.km - b.km || a.name.localeCompare(b.name, "tr"))
+    .slice(0, limit);
+  const cards = await toSectorCards(db, ranked);
+  return cards.map((c, i) => ({ ...c, province: ranked[i].province, km: ranked[i].km }));
 }

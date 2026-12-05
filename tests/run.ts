@@ -1337,6 +1337,30 @@ test("signup: owner name required; province and district must come from the Turk
   assert.equal((await bp.getBusinessProfile(db, ok.tenantId))!.district, "Nilüfer", "başka alan kaydı konumu değiştirmez");
 });
 
+test("nearby: nearest province from coordinates; firms sorted by distance, same province first, unknown cities skipped", async () => {
+  const geo = await import("../src/lib/tr-coords");
+  assert.equal(Object.keys(geo.PROVINCE_COORDS).length, 81);
+  assert.equal(geo.nearestProvince(40.21, 28.98), "Bursa");
+  assert.equal(geo.nearestProvince(41.04, 29.0), "İstanbul");
+  assert.equal(geo.matchProvince(" bursa "), "Bursa");
+  const d = geo.distanceKm(geo.PROVINCE_COORDS["Bursa"], geo.PROVINCE_COORDS["İstanbul"]);
+  assert.ok(d > 80 && d < 105, `Bursa–İstanbul ≈ 92 km (${d})`);
+  const hd = await import("../src/lib/home-data");
+  const rows = [["nb-1", "Bursa Salon", "Bursa"], ["nb-2", "İstanbul Salon", "istanbul"], ["nb-3", "Van Salon", "Van"], ["nb-4", "Bilinmeyen", "Bilinmez Şehir"]];
+  for (const [id, name, city] of rows) {
+    await seedBookable(id, 0, true); await setSector(id, "dugun-salonu");
+    await db.transaction((tx) => tx.query(
+      "INSERT INTO booking_listings (tenant_id, sector, name, city, published) VALUES ($1, 'dugun-salonu', $2, $3, true) ON CONFLICT (tenant_id) DO UPDATE SET name = EXCLUDED.name, city = EXCLUDED.city, published = true",
+      [id, name, city]));
+  }
+  const list = (await hd.listNearby(db, "Bursa", ["dugun-salonu"])).filter((c) => c.tenantId.startsWith("nb-"));
+  assert.deepEqual(list.map((c) => c.tenantId), ["nb-1", "nb-2", "nb-3"]);
+  assert.equal(list[0].km, 0);
+  assert.ok(list[1].km < list[2].km);
+  assert.equal((await hd.listNearby(db, "Yok", ["dugun-salonu"])).length, 0);
+  assert.equal((await hd.listNearby(db, "Bursa", ["fotografci"])).filter((c) => c.tenantId.startsWith("nb-")).length, 0, "pasif kategoriler gösterilmez");
+});
+
 test("venue inquiries: only published venues accept requests; validation and status updates", async () => {
   const v = await import("../src/lib/venue");
   await seedBookable("vi-1", 0, false);

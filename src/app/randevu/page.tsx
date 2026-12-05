@@ -24,7 +24,8 @@ const I = {
 // Ana sayfa: arama, kategori vitrini, öne çıkan firmalar, planlayıcı, gerçek sayılar ve yorumlar, iki yönlü çağrı.
 export default async function RandevuIndex() {
   const db = getDb();
-  const [site, sectors, data] = await Promise.all([getSiteSettings(db), publicSectors(db), getHomeData(db)]);
+  const [site, sectors] = await Promise.all([getSiteSettings(db), publicSectors(db)]);
+  const data = await getHomeData(db, sectors.map((s) => s.key));
   const H = site.home;
   const covers = Object.fromEntries(Object.entries(SECTOR_PHOTO).map(([k, v]) => [k, v!.src])) as Record<string, string>;
   const secList = sectors.map((s) => ({ key: s.key, label: s.label, count: data.bySector[s.key]?.count ?? 0 }));

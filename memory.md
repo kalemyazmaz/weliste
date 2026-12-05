@@ -405,3 +405,5 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - Kural: sayılar ve yorumlar yalnızca gerçek veriden (yayındaki onaylı firmalar, gösterimdeki 4+ yıldızlı yorumlar); veri yoksa bölüm gizlenir. Referanstaki uydurma sayılar kullanılmadı.
 - Sektör sayfası `?il=` ve `?butce=` filtresini destekler (fiyatı girilmemiş firmalar bütçe filtresinde gizlenmez). Bütçeler `src/lib/budgets.ts`.
 - Fotoğrafçı kategori kapağı: `public/randevu/fotografci-kapak.jpg` (işletme sahibinin verdiği görsel).
+- 2026-12-05 ek: "Yakınımdaki firmaları gör" düğmesi (ana sayfa araması ve sektör sayfası filtresi) → `/randevu/yakindakiler?il=&kategori=`. Konum yalnızca tarayıcıda en yakın ili bulmak için kullanılır; sunucuya ve adrese yalnızca il adı gider. Firmalar il merkezlerinin kuş uçuşu mesafesine göre sıralanır (aynı il önce); ili listeyle eşleşmeyen firmalar çıkmaz. Koordinatlar `src/lib/tr-coords.ts` (TurkiyeAPI). İzin verilmezse sayfa il seçimiyle açılır.
+- Ana sayfa ve yakındakiler yalnızca aktif kategorilerin (publicSectors) firmalarını gösterir; eski sektörlerdeki firmalar sayılmaz.

@@ -3575,3 +3575,19 @@ body { --font-display: var(--font-sans); }
 .sf-filter > span { margin-left: auto; color: var(--muted); font-size: .9rem; }
 @media (max-width: 640px) { .sf-filter select { min-width: 0; width: 100%; } .sf-filter label { flex: 1 1 140px; } .sf-filter > span { margin-left: 0; width: 100%; } }
 @media (max-width: 980px) { .hm-plan__list { display: none; } }
+
+/* Yakınımdaki firmalar */
+.hm-search__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.hm-near { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid #CFE3DF; border-radius: 999px; background: #EFF7F5; color: #17695A; font: inherit; font-size: .84rem; font-weight: 800; cursor: pointer; transition: background .2s, transform .2s, box-shadow .2s; }
+.hm-near:hover { background: #E1F0EC; transform: translateY(-1px); box-shadow: 0 6px 14px rgba(23,105,90,.15); }
+.hm-near:disabled { opacity: .7; cursor: progress; transform: none; }
+.hm-near svg { animation: hm-pin 2.4s ease-in-out infinite; }
+@keyframes hm-pin { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+.sf-filter .hm-near { min-height: 42px; }
+.hm-near-hero { padding: clamp(40px, 6vw, 72px) 0 24px; }
+.hm-near-h { display: flex; align-items: baseline; gap: 8px; margin: 8px 0 0; font-size: 1.2rem; letter-spacing: -0.02em; }
+.hm-near-h small { padding: 2px 9px; border-radius: 999px; background: var(--hm-line); color: var(--hm-mut); font-size: .78rem; }
+.hm-chips a { padding: 7px 14px; border: 1px solid var(--hm-line); border-radius: 999px; color: var(--hm-ink); font-size: .86rem; font-weight: 700; text-decoration: none; transition: background .2s, color .2s; }
+.hm-chips a.is-on { background: var(--hm-teal); border-color: var(--hm-teal); color: #fff; }
+.hm-near-hero .sf-filter { background: var(--surface, #fff); }
+.hm-sec--tight { padding-top: 8px; }
