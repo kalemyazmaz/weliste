@@ -2585,6 +2585,59 @@ test("staff access: owner creates a login with a one-time temporary password; ex
   assert.equal((await listStaff(db, "sa-1"))[0].userId, userId, "düzenleme kaydı hesap bağlantısını koparmaz");
 });
 
+test("admin accounts: create/edit tenants and users with temporary passwords, memberships and audit", async () => {
+  const ac = await import("../src/lib/admin-accounts");
+  const { listAdminUsers } = await import("../src/lib/admin");
+  const { listAdminAudit } = await import("../src/lib/admin-audit");
+  const actor = { id: "acc-admin", email: "acc-admin@example.com" };
+  const base = { name: "Yıldız Balo", sector: "dugun-salonu", city: "Bursa", district: "Nilüfer", ownerName: "Ayşe Kaya" };
+  await expectAppError(ac.adminCreateTenant(db, actor, { ...base, district: "Kadıköy", ownerEmail: "acc-owner@example.com" }), 422, "validation");
+  await expectAppError(ac.adminCreateTenant(db, actor, { ...base, ownerEmail: "bozuk" }), 422, "validation");
+  const t1 = await ac.adminCreateTenant(db, actor, { ...base, ownerEmail: "Acc-Owner@example.com" });
+  assert.equal(t1.existing, false);
+  assert.ok(t1.password && t1.password.length >= 12);
+  const s = await login(db, "acc-owner@example.com", t1.password!);
+  assert.equal((await currentUser(db, s.token))?.mustChangePassword, true);
+  assert.equal(await membershipRole(db, s.userId, t1.tenantId), "owner");
+  // Var olan hesap: yeni işletmeye bağlanır, şifresi değişmez.
+  const t2 = await ac.adminCreateTenant(db, actor, { ...base, name: "İkinci Şube", ownerEmail: "acc-owner@example.com", approvalStatus: "pending" });
+  assert.equal(t2.existing, true);
+  assert.equal(t2.password, null);
+  await login(db, "acc-owner@example.com", t1.password!);
+  assert.equal(await membershipRole(db, s.userId, t2.tenantId), "owner");
+
+  await expectAppError(ac.adminUpdateTenant(db, actor, t1.tenantId, { ...base, city: "Ankara", district: "Nilüfer" }), 422, "validation");
+  await ac.adminUpdateTenant(db, actor, t1.tenantId, { ...base, name: "Yıldız Balo Salonu", city: "Ankara", district: "Çankaya" });
+  const tr = await getTenant(db, t1.tenantId);
+  assert.equal(tr?.name, "Yıldız Balo Salonu");
+  assert.equal(tr?.city, "Ankara");
+
+  const u = await ac.adminCreateUser(db, actor, { email: "acc-staff@example.com", tenantId: t1.tenantId, role: "staff" });
+  await expectAppError(ac.adminCreateUser(db, actor, { email: "acc-staff@example.com" }), 409, "email_taken");
+  const us = await login(db, "acc-staff@example.com", u.password!);
+  assert.equal(await membershipRole(db, us.userId, t1.tenantId), "staff");
+
+  await ac.adminUpdateUser(db, actor, us.userId, { kind: "email", email: "acc-staff2@example.com" });
+  await expectAppError(ac.adminUpdateUser(db, actor, us.userId, { kind: "email", email: "acc-owner@example.com" }), 409, "email_taken");
+  const r = await ac.adminUpdateUser(db, actor, us.userId, { kind: "password" });
+  assert.equal(await currentUser(db, us.token), null, "şifre sıfırlanınca oturum kapanır");
+  await login(db, "acc-staff2@example.com", r.password!);
+
+  await ac.adminUpdateUser(db, actor, us.userId, { kind: "addMembership", tenantId: t2.tenantId, role: "owner" });
+  assert.equal(await membershipRole(db, us.userId, t2.tenantId), "owner");
+  await ac.adminUpdateUser(db, actor, us.userId, { kind: "removeMembership", tenantId: t1.tenantId });
+  assert.equal(await membershipRole(db, us.userId, t1.tenantId), null);
+  // Tek sahip çıkarılamaz ya da ekip üyesine düşürülemez.
+  await expectAppError(ac.adminUpdateUser(db, actor, s.userId, { kind: "removeMembership", tenantId: t1.tenantId }), 409, "last_owner");
+  await expectAppError(ac.adminUpdateUser(db, actor, s.userId, { kind: "addMembership", tenantId: t1.tenantId, role: "staff" }), 409, "last_owner");
+  await ac.adminUpdateUser(db, actor, s.userId, { kind: "removeMembership", tenantId: t2.tenantId }); // t2'de başka sahip var
+
+  const listed = (await listAdminUsers(db)).find((x) => x.id === us.userId)!;
+  assert.deepEqual(listed.memberships.map((m) => [m.tenantId, m.role]), [[t2.tenantId, "owner"]]);
+  const log = await listAdminAudit(db, {});
+  for (const a of ["tenant.create", "tenant.update", "user.create", "user.email", "user.password_reset", "user.membership"]) assert.ok(log.some((x) => x.action === a), a);
+});
+
 async function main() {
   await setup();
   let failed = 0;

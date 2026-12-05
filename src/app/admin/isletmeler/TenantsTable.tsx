@@ -6,6 +6,8 @@ import type { AdminTenant, ApprovalStatus } from "@/lib/admin-platform";
 import { SECTORS, type SectorKey } from "@/lib/sectors";
 import { Msg, useAdmin } from "../admin-client";
 import { DAY, NUM, TL } from "../fmt";
+import { Credentials } from "../Credentials";
+import { TenantForm, type TenantFormValue } from "./TenantForm";
 
 const LABEL: Record<ApprovalStatus, string> = { pending: "Onay bekliyor", approved: "Onaylı", rejected: "Reddedildi", suspended: "Askıya alındı" };
 const TONE: Record<ApprovalStatus, string> = { pending: "warn", approved: "ok", rejected: "bad", suspended: "bad" };
@@ -17,6 +19,8 @@ export function TenantsTable({ tenants, packages, initialStatus }: { tenants: Ad
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [form, setForm] = useState<{ id: string | null; v: TenantFormValue } | null>(null);
+  const [cred, setCred] = useState<{ email: string; password: string } | null>(null);
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: tenants.length };
     for (const t of tenants) c[t.approvalStatus] = (c[t.approvalStatus] ?? 0) + 1;
@@ -31,8 +35,26 @@ export function TenantsTable({ tenants, packages, initialStatus }: { tenants: Ad
     if (ok) { setOpen(null); setNote(""); }
   }
 
+  const blank: TenantFormValue = { name: "", sector: "", city: "", district: "", ownerName: "", ownerEmail: "", plan: packages[0]?.id ?? "starter", approvalStatus: "approved" };
+  async function save(v: TenantFormValue) {
+    if (!form) return;
+    if (form.id) {
+      const ok = await run("form", `/api/admin/tenants/${form.id}`, "PATCH", { kind: "details", name: v.name, sector: v.sector, city: v.city, district: v.district, ownerName: v.ownerName }, `${v.name}: bilgiler güncellendi.`);
+      if (ok) setForm(null);
+      return;
+    }
+    const out = await run("form", "/api/admin/tenants", "POST", v, `${v.name} oluşturuldu.`);
+    if (out) {
+      setForm(null);
+      if (typeof out.password === "string") setCred({ email: String(out.email), password: out.password });
+    }
+  }
+
   return (
     <div style={{ display: "grid", gap: 12 }}>
+      <div><button type="button" className="adm-btn adm-btn--lg adm-btn--primary" onClick={() => { setCred(null); setForm(form && !form.id ? null : { id: null, v: blank }); }}>{form && !form.id ? "Formu kapat" : "+ Yeni işletme"}</button></div>
+      {cred && <Credentials email={cred.email} password={cred.password} onClose={() => setCred(null)} />}
+      {form && <TenantForm key={form.id ?? "new"} initial={form.v} packages={packages} isNew={!form.id} busy={busy === "form"} onSubmit={(v) => void save(v)} onCancel={() => setForm(null)} />}
       <div className="adm-filter">
         <div className="adm-tabs" role="tablist" style={{ flex: "1 1 auto" }}>
           {(["all", "pending", "approved", "suspended", "rejected"] as const).map((k) => (
@@ -72,12 +94,14 @@ export function TenantsTable({ tenants, packages, initialStatus }: { tenants: Ad
                       <div className="adm-form" style={{ maxWidth: 720 }}>
                         <label className="adm-field">Gerekçe (reddetme ve askıya almada zorunlu; firma panelinde görünür)<textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label>
                         <div className="acts" style={{ justifyContent: "flex-start" }}>
+                          <button type="button" className="adm-btn" onClick={() => { setCred(null); setForm({ id: t.id, v: { name: t.name, sector: t.sector ?? "", city: t.city, district: t.district, ownerName: t.ownerName, ownerEmail: t.ownerEmail, plan: t.plan, approvalStatus: "approved" } }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Bilgileri düzenle</button>
                           {t.approvalStatus !== "suspended" && t.approvalStatus !== "rejected" && <button type="button" className="adm-btn adm-btn--danger" disabled={busy === t.id} onClick={() => void act(t, "suspended")}>Askıya al</button>}
                           {t.approvalStatus === "pending" && <button type="button" className="adm-btn adm-btn--danger" disabled={busy === t.id} onClick={() => void act(t, "rejected")}>Reddet</button>}
                           {t.approvalStatus !== "pending" && <button type="button" className="adm-btn" disabled={busy === t.id} onClick={() => void act(t, "pending")}>Onay beklemeye al</button>}
                           <Link className="adm-btn" href={`/admin/abonelikler?firma=${t.id}`}>Üyeliği düzenle</Link>
                           <Link className="adm-btn" href={`/admin/odemeler?firma=${t.id}`}>Ödemeler</Link>
                           <Link className="adm-btn" href={`/admin/kayitlar?type=tenant&id=${t.id}`}>İşlem geçmişi</Link>
+                          <Link className="adm-btn" href={`/admin/kullanicilar?firma=${t.id}`}>Kullanıcıları</Link>
                           {t.sector && t.approvalStatus === "approved" && <a className="adm-btn" href={`/randevu/${t.sector}/${t.id}`} target="_blank" rel="noreferrer">Sayfasını aç ↗</a>}
                         </div>
                       </div>

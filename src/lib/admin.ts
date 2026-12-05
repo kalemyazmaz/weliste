@@ -12,12 +12,13 @@ export async function requireAdmin(db: Db, token: string | null): Promise<{ id: 
   return { id: user.id, email: user.email };
 }
 
-export interface AdminUser { id: string; email: string; createdAt: string; isAdmin: boolean; disabled: boolean; tenantCount: number; tenants: string[]; lastSeen: string | null }
+export interface AdminUser { id: string; email: string; createdAt: string; isAdmin: boolean; disabled: boolean; tenantCount: number; tenants: string[]; memberships: Array<{ tenantId: string; name: string; role: "owner" | "staff" }>; mustChangePassword: boolean; lastSeen: string | null }
 
 export async function listAdminUsers(db: Db): Promise<AdminUser[]> {
   const r = await db.transaction((tx) =>
     tx.query<Record<string, unknown>>(
-      `SELECT u.id, u.email, u.created_at, u.is_admin, u.disabled,
+      `SELECT u.id, u.email, u.created_at, u.is_admin, u.disabled, u.must_change_password,
+              (SELECT COALESCE(json_agg(json_build_object('tenantId', t.id, 'name', t.name, 'role', m.role) ORDER BY t.name), '[]'::json) FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = u.id) AS memberships,
               (SELECT count(*)::int FROM memberships m WHERE m.user_id = u.id) AS tenant_count,
               (SELECT COALESCE(json_agg(t.name || ' (' || m.role || ')'), '[]'::json) FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = u.id) AS tenants,
               (SELECT max(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen
@@ -27,7 +28,7 @@ export async function listAdminUsers(db: Db): Promise<AdminUser[]> {
   return r.rows.map((x) => ({
     id: String(x.id), email: String(x.email), createdAt: new Date(x.created_at as string).toISOString(),
     isAdmin: Boolean(x.is_admin), disabled: Boolean(x.disabled), tenantCount: Number(x.tenant_count),
-    tenants: (x.tenants as string[]) ?? [], lastSeen: x.last_seen ? new Date(x.last_seen as string).toISOString() : null,
+    tenants: (x.tenants as string[]) ?? [], memberships: (x.memberships as AdminUser["memberships"]) ?? [], mustChangePassword: Boolean(x.must_change_password), lastSeen: x.last_seen ? new Date(x.last_seen as string).toISOString() : null,
   }));
 }
 

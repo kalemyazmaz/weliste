@@ -15,6 +15,8 @@ export const FIELD_LABEL: Record<string, string> = {
   code: "Kod", discountType: "İndirim türü", discountValue: "İndirim", packages: "Paketler", startsOn: "Başlangıç", endsOn: "Bitiş", usageLimit: "Kullanım sınırı", showPublic: "Sitede göster",
   tenantId: "Firma", packageId: "Paket", customerName: "Müşteri", rating: "Puan", tenant_id: "Firma", customer_name: "Müşteri",
   amountTl: "Tutar", listTl: "Liste fiyatı", discountTl: "İndirim", commissionTl: "Komisyon", method: "Yöntem", paidOn: "Ödeme tarihi", periodStart: "Dönem başı", periodEnd: "Dönem sonu", campaign: "Kampanya", via: "Kaynak", reply: "Yanıt",
+  ownerName: "Firma yetkilisi", ownerEmail: "Sahip e-postası", city: "İl", district: "İlçe", sector: "Kategori", email: "E-posta", role: "Rol", tenant: "İşletme",
+  approvalStatus: "Onay durumu", newAccount: "Yeni hesap", temporary: "Geçici şifre", self: "Kendi hesabınız",
 };
 
 // İşlem kaydında görünen değerler.

@@ -5,6 +5,7 @@ import { deleteReview, moderateReview, saveSectorSetting, setTenantApproval, upd
 import { createPayment, deleteCampaign, deletePayment, saveCampaign, setCommissionRate, setPaymentStatus } from "./admin-billing";
 import { deleteAnnouncement, deletePage, saveAnnouncement, savePage } from "./admin-content";
 import { adminTicketAction, getAdminTicket } from "./support";
+import { adminCreateTenant, adminCreateUser, adminUpdateTenant } from "./admin-accounts";
 
 // Yönetim uç noktalarının kaynak tablosu: /api/admin/<kaynak> ve /api/admin/<kaynak>/<id>.
 type Handler = {
@@ -16,13 +17,16 @@ type Handler = {
 
 export const ADMIN_RESOURCES: Record<string, Handler> = {
   tenants: {
+    create: (db, a, b) => adminCreateTenant(db, a, b),
     update: (db, a, id, b) => {
       const kind = (b as Record<string, unknown> | null)?.kind;
       if (kind === "approval") return setTenantApproval(db, a, id, b);
       if (kind === "subscription") return updateSubscription(db, a, id, b);
+      if (kind === "details") return adminUpdateTenant(db, a, id, b);
       throw new AppError(422, "validation", ["kind"]);
     },
   },
+  users: { create: (db, a, b) => adminCreateUser(db, a, b) },
   sectors: { update: (db, a, id, b) => saveSectorSetting(db, a, id, b) },
   reviews: { update: (db, a, id, b) => moderateReview(db, a, id, b), remove: (db, a, id) => deleteReview(db, a, id) },
   payments: { create: async (db, a, b) => ({ id: await createPayment(db, a, b) }), update: (db, a, id, b) => setPaymentStatus(db, a, id, b), remove: (db, a, id) => deletePayment(db, a, id) },

@@ -2,10 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { FIELD_LABEL } from "./fmt";
 
 // Yönetim isteği: JSON gönderir, başarıda sayfayı tazeler; hata alanlarını Türkçe mesaja çevirir.
 const CODES: Record<string, string> = {
   duplicate_code: "Bu kampanya kodu zaten kullanılıyor.", duplicate_slug: "Bu sayfa adresi zaten kullanılıyor.", not_found: "Kayıt bulunamadı.", forbidden: "Bu işlem için yetkiniz yok.",
+  email_taken: "Bu e-posta ile kayıtlı bir hesap zaten var.", account_disabled: "Bu e-postanın hesabı devre dışı; önce Kullanıcılar sayfasından etkinleştirin.",
+  last_owner: "İşletmenin tek sahibi çıkarılamaz; önce başka bir sahip ekleyin.",
 };
 export function useAdmin() {
   const router = useRouter();
@@ -18,7 +21,7 @@ export function useAdmin() {
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
       const fields = Array.isArray(data.fields) ? (data.fields as string[]) : [];
-      setMsg({ ok: false, text: CODES[String(data.error)] ?? (fields.length ? `Kontrol edin: ${fields.join(", ")}` : "İşlem tamamlanamadı.") });
+      setMsg({ ok: false, text: CODES[String(data.error)] ?? (fields.length ? `Kontrol edin: ${fields.map((f) => FIELD_LABEL[f] ?? f).join(", ")}` : "İşlem tamamlanamadı.") });
       return null;
     }
     if (ok) setMsg({ ok: true, text: ok });

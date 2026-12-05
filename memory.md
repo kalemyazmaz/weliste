@@ -315,6 +315,7 @@ Bu dosya yalnızca kesinleşmiş ve tekrar kullanılacak bilgileri içerir. Geç
 - Kapora iadesi: iptalde kapora kasada kalır; iade gider olarak elle girilir. Otomatik iade kuralı yok.
 - Fotoğraf depolama: teslim ve galeri görselleri veritabanında veri URL'si olarak tutuluyor; hosting kararıyla birlikte dosya depolamaya taşınacak.
 - Yönetici ilk atama: `users.is_admin` yalnızca veritabanından atanabilir; kurulum ekranı yok.
+- 2026-12-05: Yönetici panelinden işletme ve kullanıcı eklenir/düzenlenir (`src/lib/admin-accounts.ts`). Yeni işletme: ad, kategori, il/ilçe (listeden), yetkili, sahip e-postası, paket, onay durumu; e-postanın hesabı yoksa geçici şifreyle açılır, varsa sahip olarak bağlanır (şifresi değişmez). Kullanıcı: yeni hesap (isteğe bağlı işletme + rol, yönetici işareti), e-posta değiştirme, geçici şifre (oturumlar kapanır), işletmeye ekleme/rol değiştirme/çıkarma; işletmenin tek sahibi çıkarılamaz. Geçici şifre yöneticiye bir kez gösterilir, ilk girişte değiştirme uyarısı çıkar. Tümü `admin_audit`'e yazılır.
 - Tenant planı ve ödeme: firma paketini değiştiren ekran ve faturalama yok.
 - Marka: kılavuzdaki sembol resmi SVG yerine yeniden çizildi; resmi dosya bekleniyor. "Firma Ara Bul" tagline'ı kılavuzda yok; kaldırılıp kaldırılmayacağı açık.
 - Hosting, alan adı, veritabanı barındırma: onay bekleniyor; yayın yapılmadı.
